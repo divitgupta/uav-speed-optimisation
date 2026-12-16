@@ -20,7 +20,8 @@ algo = list(csv.DictReader(open(RES / "algorithm_comparison.csv")))
 ver = list(csv.DictReader(open(RES / "verification.csv")))
 
 d = Deck(TEMPLATE)
-d.fill_title(team.TITLE, team.TEAM_NO, team.TEAM_NAME, team.MEMBERS)
+d.fill_title(team.TITLE, team.TEAM_NO, team.TEAM_NAME, team.MEMBERS,
+             guide=(team.GUIDE_NAME, team.GUIDE_DESIGNATION))
 d.fill_outline("EL Phase-II", [("Project Execution", "plan vs progress, methodology adherence, benchmark, verification"),
                                ("Tools and Techniques", "tool selection, models, optimisers, integration"),
                                ("Partial Results", "optimal speeds, Pareto fronts, sensitivity analysis"),

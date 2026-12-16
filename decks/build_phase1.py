@@ -16,7 +16,8 @@ OUT = sys.argv[2] if len(sys.argv) > 2 else str(EL / "SDG9_Phase1_UAV.pptx")
 I = Inches
 
 d = Deck(TEMPLATE)
-d.fill_title(team.TITLE, team.TEAM_NO, team.TEAM_NAME, team.MEMBERS)
+d.fill_title(team.TITLE, team.TEAM_NO, team.TEAM_NAME, team.MEMBERS,
+             guide=(team.GUIDE_NAME, team.GUIDE_DESIGNATION))
 d.fill_outline("EL Phase-I", [("Problem Definition", "background, problem statement, industry context, research gap"),
                               ("Objectives", "main objective and four specific objectives"),
                               ("Methodology", "models, formulation and workflow"),

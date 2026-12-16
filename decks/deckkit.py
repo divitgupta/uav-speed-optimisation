@@ -27,10 +27,13 @@ class Deck:
         self.n = 2
 
     # ---------- template slides ----------
-    def fill_title(self, title, team_no, team_name, members):
+    def fill_title(self, title, team_no, team_name, members, guide=None):
         tb = [s for s in self.prs.slides[0].shapes if s.name == "TextBox 1"][0]
         tf = tb.text_frame
         lines = [("TITLE: ", title), ("TEAM No: ", f"{team_no}\t\tTEAM NAME: {team_name}")] + [(u, "\t\t\t" + n) for u, n in members]
+        # The template has rows for four members; copy the last row for any more.
+        while len(tf.paragraphs) < len(lines):
+            tf._txBody.append(copy.deepcopy(tf.paragraphs[-1]._p))
         for p, (lab, val) in zip(tf.paragraphs, lines):
             for r in list(p.runs)[1:]:
                 r._r.getparent().remove(r._r)
@@ -38,6 +41,21 @@ class Deck:
             r0.text = lab; r0.font.bold = True; r0.font.size = Pt(16 if lab == "TITLE: " else 14); r0.font.color.rgb = NAVY
             r1 = p.add_run(); r1.text = val; r1.font.size = Pt(16 if lab == "TITLE: " else 14)
             r1.font.color.rgb = RED if lab == "TITLE: " else INK; r1.font.bold = lab == "TITLE: "
+        if guide:
+            self._guide(tb, *guide)
+
+    def _guide(self, tb, name, designation):
+        # The template has no guide field, so the guide sits beside the team list. The first line is
+        # left empty at the title's size, which puts GUIDE: level with the TEAM No row.
+        w = Emu(3608820)
+        box = self.prs.slides[0].shapes.add_textbox(tb.left + tb.width - w, tb.top, w, Emu(1000000))
+        box.name = "Guide"
+        tf = box.text_frame
+        tf.word_wrap = True
+        tf.paragraphs[0]._p.get_or_add_endParaRPr().set("sz", "1600")
+        for text, bold, color in [("GUIDE:", True, NAVY), (name, False, INK), (designation, False, INK)]:
+            r = tf.add_paragraph().add_run()
+            r.text = text; r.font.size = Pt(14); r.font.bold = bold; r.font.color.rgb = color
 
     def fill_outline(self, phase_label, items):
         s = self.prs.slides[1]
