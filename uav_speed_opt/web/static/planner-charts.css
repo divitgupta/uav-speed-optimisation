@@ -1,0 +1,38 @@
+#analysis .charts {
+  --chart-gap: clamp(22px, 2.8vw, 48px);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--chart-gap);
+  margin: 24px 0 0;
+  overflow: clip;
+}
+
+#analysis .charts .chart {
+  position: relative;
+  min-width: 0;
+  height: clamp(258px, 19vw, 315px);
+  overflow: visible;
+}
+
+#analysis .charts .chart + .chart::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 calc(var(--chart-gap) / -2);
+  width: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+
+@media (max-width: 920px) {
+  #analysis .charts {
+    --chart-gap: 36px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #analysis .charts .chart { height: clamp(245px, 45vw, 300px); }
+  #analysis .charts .chart + .chart::before {
+    inset: calc(var(--chart-gap) / -2) 0 auto;
+    width: auto;
+    height: 1px;
+  }
+}

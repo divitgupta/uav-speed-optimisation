@@ -18,94 +18,191 @@
 }
 .conditions-readout b { display: inline-block; color: var(--text); font-weight: 540; margin-left: 3px; font-variant-numeric: tabular-nums; }
 #insights .section-head { gap: 14px; flex-wrap: wrap; }
+/* Shared shell for the route, uncertainty and reliability instruments. */
+#insights {
+  --instrument: #f4f8ff;
+  --field: #ffffffde;
+  --tint: #397cee10;
+  --studio-inset: clamp(14px, 1.32vw, 25px);
+  --study-pad: clamp(22px, 2.1vw, 38px);
+  --studio-grid: minmax(0, 41fr) minmax(0, 59fr);
+}
+[data-theme=dark] #insights {
+  --instrument: #101929;
+  --field: #0b1322ad;
+  --tint: #76aaff12;
+}
 .study-tabs {
-  display: inline-flex; gap: 3px; padding: 4px; background: var(--solid); border-radius: 16px;
-  box-shadow: 0 1px 5px #00000008; margin-bottom: 18px; max-width: 100%;
+  display: inline-flex; gap: 3px; padding: 4px; background: var(--tray); border-radius: 32px;
+  border: 1px solid var(--rim); margin: 0 0 clamp(16px,1.5vw,24px); max-width: 100%;
 }
 .study-tabs button {
-  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px;
-  padding: 8px 21px; border-radius: 12px; color: var(--muted); font-weight: 520; font-size: 15px;
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: clamp(41px,3vw,52px);
+  padding: 7px clamp(17px,1.6vw,32px); border-radius: 26px; color: var(--soft); font-size: clamp(14px,1.08vw,17px);
+  font-weight: 520; letter-spacing: -.016em; transition: background-color .22s, color .22s;
 }
-.study-tabs button:hover { color: var(--text); }
-.study-tabs button[aria-selected=true] { background: #0673df; color: white; }
-.study-tabs svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
-.study { padding: 28px 30px; }
-.study-heading, .study-actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
-.study-heading { justify-content: space-between; margin-bottom: 22px; }
-.study .reset { min-height: 36px; }
-.study .btn { min-height: 42px; padding-inline: 20px; font-size: 15px; }
-.study-note, .study-status, .study-error { color: var(--muted); font-size: 14px; line-height: 1.5; margin-top: 7px; }
-.study-status, .study-error { margin-top: 18px; }
+.study-tabs button:hover { color: var(--text); background: var(--tray); }
+.study-tabs button[aria-selected=true] { background: #0071e3; color: white; box-shadow: 0 2px 7px #0613361c; }
+[data-theme=dark] .study-tabs button[aria-selected=true] { background: #f6f9ff; color: #0d1929; }
+.study-tabs svg, .study-heading svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+#insights .study {
+  border-radius: clamp(26px,2.25vw,42px); padding: var(--studio-inset);
+  background: radial-gradient(ellipse at 25% 0%,var(--tint),transparent 67%),var(--instrument);
+  box-shadow: inset 0 0 0 1px var(--rim), 0 12px 42px #0d285508;
+}
+.study-stage { display: grid; grid-template-columns: var(--studio-grid); gap: var(--studio-inset); }
+.study-visual, .study-console { min-width: 0; border-radius: clamp(20px,1.65vw,32px); }
+.study-console {
+  background: var(--glass); border: 1px solid var(--rim); padding: var(--study-pad);
+  box-shadow: inset 0 1px 0 #ffffff10, 0 8px 30px #05142609;
+}
+.study-console h3, #reliabilityStudy h3 {
+  font-size: clamp(23px,1.85vw,32px); font-weight: 610; letter-spacing: -.032em;
+}
+.study-heading, .study-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.study-heading { justify-content: space-between; }
+.study .reset { min-height: 36px; font-size: 14px; font-weight: 500; color: var(--accent); }
+.study .reset svg { width: 17px; height: 17px; }
+.study .btn { min-height: 44px; padding-inline: 20px; font-size: clamp(14px,1.05vw,17px); box-shadow: inset 0 1px 1px #ffffff42, 0 5px 20px #006bd319; }
+.study-note, .study-status, .study-error { color: var(--soft); font-size: clamp(14px,1vw,16px); line-height: 1.5; margin-top: 8px; text-wrap: pretty; }
+.study-status, .study-error { margin: 20px calc(var(--study-pad) - var(--studio-inset)) 5px; }
 .study-status:empty { display: none; }
 .study-error { color: var(--coral); }
-.study-fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(180px,100%),1fr)); align-items: end; }
-.study-field { display: grid; min-width: 0; gap: 7px; font-size: 13px; font-weight: 510; color: var(--muted); }
+.study-fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit,minmax(min(180px,100%),1fr)); align-items: end; }
+.study-field { display: grid; min-width: 0; gap: 8px; font-size: clamp(13px,1vw,16px); font-weight: 490; letter-spacing: -.012em; color: var(--soft); }
 .study-field input, .study-field select {
-  appearance: auto; min-width: 0; width: 100%; min-height: 42px;
-  background: color-mix(in srgb,var(--chrome) 64%,var(--solid));
-  font: 480 15px/1.35 var(--font); font-variant-numeric: tabular-nums; color: var(--text);
-  border-radius: 11px; border: 1px solid var(--line); padding: 9px 12px;
+  appearance: auto; min-width: 0; width: 100%; min-height: 44px; background: var(--field);
+  font: 500 clamp(15px,1.12vw,18px)/1.35 var(--font); font-variant-numeric: tabular-nums; color: var(--text);
+  border-radius: 12px; border: 1px solid var(--rim); padding: 9px 12px; transition: border-color .18s, box-shadow .18s;
 }
-.study-field input:hover, .study-field select:hover { border-color: var(--line2); }
+.study-field input:hover, .study-field select:hover { border-color: var(--accent); }
 .study-field input:focus, .study-field select:focus { outline: 2px solid var(--blue); outline-offset: 1px; }
+#routeResults, #uncertaintyResults {
+  padding: 0 calc(var(--study-pad) - var(--studio-inset)) calc(var(--study-pad) - var(--studio-inset));
+}
 .study-summary {
   display: grid; grid-auto-columns: minmax(0,1fr); grid-auto-flow: column; gap: 18px;
-  padding-block: 22px; border-block: 1px solid var(--line); margin: 20px 0 9px;
+  padding-block: clamp(20px,1.8vw,35px); border-block: 1px solid var(--rim); margin: 20px 0 10px;
   font-variant-numeric: tabular-nums;
 }
-.study-summary span { font-size: 14px; color: var(--muted); display: block; margin-bottom: 4px; }
-.study-summary strong { font-size: clamp(21px,2vw,29px); line-height: 1.2; letter-spacing: -.025em; }
-#riskForm { grid-template-columns: repeat(2,minmax(0,1fr)) auto; }
-#riskForm:has(#customRisk:not([hidden])) { grid-template-columns: repeat(3,minmax(0,1fr)) auto; }
-#riskExplanation { margin-top: 13px; }
-.risk-key, .risk-key div, .risk-key div span { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
-.risk-key { justify-content: space-between; margin: 24px 0 8px; font-size: 16px; font-weight: 590; }
-.risk-key div { font-size: 13px; color: var(--muted); font-weight: 450; }
+.study-summary span { font-size: clamp(14px,1vw,17px); color: var(--soft); display: block; margin-bottom: 5px; }
+.study-summary strong { font-size: clamp(23px,2.05vw,37px); line-height: 1.2; letter-spacing: -.035em; }
+.study-summary > div:first-child strong { color: var(--accent); }
+#routeStudy .tbl, #uncertaintyStudy .tbl { background: var(--surface); }
+#insights .tbl :is(td,th) { border-color: var(--rim); }
+#insights .tbl th { background: var(--tint); color: var(--soft); }
+#insights .tbl tr:hover td { background: var(--tray); }
+#insights summary { letter-spacing: -.018em; }
+#insights summary:hover { color: var(--accent); }
+#insights summary::after { flex: none; margin-left: 10px; }
+#insights .study-heading .reset { gap: 5px; }
+
+/* Reliability settings stay beside the live probability and subsystem bars. */
+#reliabilityStudy {
+  display: grid; grid-template-columns: minmax(300px, 32fr) minmax(0,68fr);
+  grid-template-rows: auto auto auto minmax(0,1fr); column-gap: var(--study-pad); align-items: start;
+}
+#reliabilityStudy > :not(#riskResults) { grid-column: 1; margin-inline: calc(var(--study-pad) - var(--studio-inset)); }
+#reliabilityStudy > .study-heading { margin-top: calc(var(--study-pad) - var(--studio-inset)); }
+#riskForm { grid-template-columns: 1fr; gap: 16px; margin-top: 21px; }
+#riskForm .btn { margin-top: 4px; }
+#riskExplanation { margin-top: 17px; font-size: 14px; }
+#riskStatus { margin-bottom: 14px; font-weight: 520; }
+#riskResults {
+  grid-area: 1 / 2 / 5 / 3; padding: var(--study-pad); background: var(--glass);
+  border: 1px solid var(--rim); border-radius: clamp(20px,1.65vw,32px); min-width: 0;
+}
+#riskResults .study-summary { margin: 0 0 20px; padding-top: 0; border-top: none; align-items: center; }
+#riskResults .study-summary strong { font-size: clamp(20px,1.75vw,32px); }
+#riskResults .study-summary > div:nth-child(2) { order: -1; }
+#riskResults .study-summary { grid-auto-columns: auto; justify-content: space-between; }
+#riskResults .risk-outcome { display: grid; align-items: center; grid-template-columns: auto minmax(0,1fr); column-gap: 13px; }
+.risk-outcome svg { width: clamp(45px,4.5vw,76px); transform: rotate(-90deg); grid-row: 1 / 3; stroke-width: 5; fill: none; stroke-linecap: round; }
+.risk-outcome circle { stroke: currentColor; }
+.risk-outcome circle:first-child { opacity: .18; }
+.risk-outcome .good .risk-below, .risk-outcome .bad .risk-met { display: none; }
+@media (min-width: 901px) {
+  #reliabilityStudy:has(#riskResults[hidden]) #riskStatus {
+    grid-area: 1 / 2 / 5 / 3; display: grid; place-items: center; align-self: stretch;
+    padding: var(--study-pad); margin: 0; text-align: center; text-wrap: balance;
+    font-size: clamp(18px,1.5vw,26px); letter-spacing: -.022em; border-radius: 22px;
+    background: radial-gradient(ellipse at 50% 90%, var(--tint), transparent 72%),var(--glass);
+    border: 1px solid var(--rim);
+  }
+}
+.risk-key, .risk-key div, .risk-key div span { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 15px; }
+.risk-key { justify-content: space-between; margin: 22px 0 8px; font-size: clamp(16px,1.24vw,20px); font-weight: 590; letter-spacing: -.02em; }
+.risk-key div { font-size: 13px; color: var(--soft); font-weight: 450; letter-spacing: 0; }
 .risk-key div span { gap: 6px; }
 .risk-key div span::before { content: ""; width: 9px; height: 9px; border-radius: 50%; }
 .risk-row {
-  display: grid; grid-template-columns: minmax(310px, 36%) 1fr 84px; align-items: center;
-  gap: 20px; padding: 13px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums;
+  display: grid; grid-template-columns: minmax(218px, 39%) 1fr auto; align-items: center;
+  gap: 18px; padding: 12px 0; border-bottom: 1px solid var(--rim); font-variant-numeric: tabular-nums;
 }
-.risk-row b { font-size: 15px; font-weight: 540; }
-.risk-row small { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
-.risk-row strong { text-align: right; }
-.risk-bar { height: 7px; background: var(--chrome); overflow: hidden; border-radius: 10px; }
+.risk-row b { font-size: clamp(14px,1.12vw,18px); font-weight: 550; }
+.risk-row small { display: block; font-size: clamp(12px,.9vw,14px); color: var(--soft); margin-top: 2px; }
+.risk-row strong { text-align: right; font-size: clamp(14px,1.1vw,18px); }
+.risk-bar { height: 9px; background: var(--tray); overflow: hidden; border-radius: 10px; }
 .risk-bar i { display: block; height: 100%; border-radius: inherit; }
-.risk-bar i, .risk-key div span::before { background: var(--violet); }
-.risk-row.sensitive i, .risk-key div span:first-child::before { background: var(--blue); }
+.risk-bar i, .risk-key div span::before { background: linear-gradient(90deg,#825aad,var(--violet)); }
+.risk-row.sensitive i, .risk-key div span:first-child::before { background: linear-gradient(90deg,#1374d6,#65c9ff); }
 #riskSource { font-size: 12.5px; margin-top: 17px; }
-@media (max-width: 850px) {
-  .study { padding: 24px; }
-  #riskForm, #riskForm:has(#customRisk:not([hidden])) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion="off"]) .study:not([hidden]) { animation: study-appear .38s cubic-bezier(.22,.7,.3,1); }
+  :root:not([data-motion="off"]) :is(.risk-bar,.route-speedbar,.mc-bins) i {
+    transform-origin: left; animation: study-fill .57s cubic-bezier(.22,.7,.3,1);
+  }
+  @keyframes study-appear { from { opacity: .4; transform: translateY(6px); } }
+  @keyframes study-fill { from { transform: scaleX(0); } }
+}
+[data-motion=off] #insights * { animation: none; }
+@media (max-width: 1120px) {
+  #insights { --studio-grid: minmax(0,35fr) minmax(0,65fr); --study-pad: 20px; }
+  #reliabilityStudy { column-gap: var(--studio-inset); grid-template-columns: minmax(248px,32fr) minmax(0,68fr); }
+  .risk-row { gap: 12px; }
+  .study-summary { gap: 14px; }
+}
+@media (max-width: 900px) {
+  #insights { --studio-grid: minmax(0,1fr); }
+  #reliabilityStudy { display: block; padding-top: var(--study-pad); }
+  #reliabilityStudy > .study-heading { margin-top: 0; }
+  #riskForm { grid-template-columns: repeat(2,minmax(0,1fr)); }
   #riskForm .btn { justify-self: start; }
+  #riskResults { margin-top: 16px; }
   .study-summary { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  #riskResults .study-summary { grid-template-columns: auto auto auto; }
 }
 @media (max-width: 700px) {
   .conditions-readout { display: grid; gap: 7px; }
   .conditions-readout span { display: flex; justify-content: space-between; flex-wrap: wrap; column-gap: 14px; }
+  #insights { --study-pad: 18px; --studio-inset: 12px; }
   .study-field input, .study-field select { font-size: 16px; }
-  .study { padding: 21px; }
-  .study-tabs { display: grid; grid-template-columns: repeat(3,1fr); margin-bottom: 14px; }
+  .study-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 14px; }
   .study-tabs button { font-size: 14px; padding-inline: 4px; }
-  .study-heading { margin-bottom: 15px; gap: 8px; }
+  .study-heading { gap: 6px; }
   .study-note { font-size: 13.5px; }
   .study-summary span { font-size: 13px; }
-  .risk-row { grid-template-columns: minmax(0,1fr) auto; gap: 10px; }
-  .risk-bar { grid-column: 1/-1; grid-row: 2; }
-  .risk-row b { font-size: 14px; }
+  .risk-row { grid-template-columns: minmax(0,1fr) auto; gap: 7px; }
+  .risk-bar { grid-column: 1/-1; grid-row: 2; height: 6px; }
+  #riskResults .study-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .risk-outcome { grid-column: 1 / -1; }
+  .risk-outcome svg { width: 57px; }
+  #riskResults .risk-outcome strong { font-size: 27px; }
 }
-@media (max-width: 500px) {
-  .study-tabs button { flex-direction: column; gap: 5px; font-size: 13px; }
-  #riskForm, #riskForm:has(#customRisk:not([hidden])) { grid-template-columns: minmax(0,1fr); }
+@media (max-width: 520px) {
+  .study-tabs { border-radius: 22px; }
+  .study-tabs button { flex-direction: column; gap: 4px; font-size: 13px; border-radius: 18px; }
+  #riskForm { grid-template-columns: minmax(0,1fr); }
   #riskForm .btn { justify-self: stretch; }
   .study-fields { gap: 12px; }
   .study-summary { gap: 17px 10px; }
   .study-summary strong { font-size: clamp(17px,5vw,21px); }
   .study-actions { gap: 10px; justify-content: space-between; width: 100%; }
   .study .btn { font-size: 14px; padding-inline: 15px; }
+  .study .reset { font-size: 13px; }
+  .study-heading h3 { font-size: 21px; }
 }
 @media (max-width: 375px) {
-  .study { padding: 16px; }
+  #insights { --studio-inset: 9px; --study-pad: 14px; }
   .study-tabs button { font-size: 12px; }
 }

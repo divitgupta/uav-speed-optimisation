@@ -1,0 +1,302 @@
+#planner { padding-top: clamp(32px, 3.35vw, 65px); }
+#planner .section-head { align-items: center; gap: 16px; margin-bottom: clamp(20px, 1.7vw, 32px); }
+#plannerTitle { font-size: clamp(36px, 3.8vw, 68px); letter-spacing: -.035em; }
+.planner-actions { display: flex; gap: 10px; align-items: center; }
+#examples, #reset {
+  height: 42px; padding-block: 0; background: var(--solid); border: 1px solid var(--rim);
+  color: var(--text); font-size: 14px; font-weight: 500; letter-spacing: -.012em; border-radius: 30px;
+}
+#examples { width: 193px; padding-inline: 18px 36px; }
+#examples:has(option:checked:not([value=""])) { width: min(32vw, 320px); }
+#reset { padding-inline: 17px; }
+#reset:hover, #examples:hover { background: var(--chrome-hover); text-decoration: none; }
+#planner .ex-note { margin: -7px 0 20px; font-size: 15px; }
+.planner {
+  --inset-panel: clamp(14px, 1.32vw, 25px);
+  position: relative; isolation: isolate;
+  display: grid; grid-template-columns: minmax(0,1fr) clamp(325px,25.5vw,450px);
+  align-items: start; gap: var(--pad); padding: var(--inset-panel) var(--inset-panel) 0 var(--pad);
+  background: var(--stage); border-radius: clamp(26px, 2.25vw, 42px);
+  box-shadow: inset 0 0 0 1px var(--rim), 0 14px 48px #0d285512;
+}
+.planner::before {
+  content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit;
+  background: var(--wash), url("/static/films/ridge.webp") center 51% / cover;
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+.flight-view { min-width: 0; padding-top: clamp(7px, .72vw, 14px); container-type: inline-size; }
+#results { scroll-margin-top: 18px; }
+#requestError { margin-top: var(--pad); }
+.chips {
+  display: flex; align-items: center; justify-content: space-between; gap: 3px;
+  border-radius: 32px; padding: 4px; background: var(--tray); border: 1px solid var(--rim);
+}
+.chip {
+  flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: .52em;
+  padding: 0 .55em; min-height: clamp(40px, 3vw, 52px); white-space: nowrap;
+  font-size: clamp(13px, 1.04vw, 17px); font-weight: 520; color: var(--soft); letter-spacing: -.02em;
+  border-radius: 28px; transition: color .18s, background .18s;
+}
+.chip svg { width: 1.3em; height: 1.3em; }
+.chip:hover { color: var(--text); background: var(--tray); }
+.chip[aria-pressed=true] { color: #fff; background: #0071e3; box-shadow: inset 0 1px 1px #ffffff57, 0 2px 7px #0613361c; }
+[data-theme=dark] .chip[aria-pressed=true] { color: #0d1929; background: #f6f9ff; }
+.flight-stage {
+  display: grid; grid-template-columns: 33% 1fr; align-items: center;
+  min-height: clamp(355px, 27vw, 510px); padding-block: 16px;
+}
+#recommendation { padding-left: .7vw; z-index: 1; pointer-events: none; }
+#recommendation h3 { font-size: clamp(18px, 1.4vw, 26px); font-weight: 520; letter-spacing: -.028em; white-space: nowrap; }
+.vstar { margin-top: 12px; }
+#vStar {
+  display: flex; align-items: baseline; gap: .11em; white-space: nowrap;
+  font-size: clamp(60px, 11.2cqw, 142px); font-weight: 610; letter-spacing: -.055em; line-height: 1.04;
+}
+#hvV { margin-left: -.045em; }
+#vStar small { font-size: .314em; letter-spacing: -.04em; font-weight: 540; }
+#vStarKmh { display: block; margin-top: 7px; color: var(--soft); font-size: clamp(17px, 1.38vw, 25px); font-weight: 480; letter-spacing: -.025em; }
+#resultReplay {
+  pointer-events: auto; margin-top: clamp(23px, 2.2vw, 38px); background: #006edb; color: white;
+  font-size: clamp(14px, 1.05vw, 17px); min-height: 44px; padding: .78em 1.42em; gap: .55em;
+  box-shadow: inset 0 1px 1px #ffffff52, 0 5px 20px #006bd326;
+}
+#resultReplay:hover { background: #087df2; transform: translateY(-1px); }
+#resultReplay svg { fill: currentColor; stroke: none; width: 1em; height: 1em; }
+#infeasible { color: var(--soft); font-size: clamp(14px, 1.15vw, 19px); line-height: 1.5; }
+#infeasible b { display: block; color: var(--text); font-size: clamp(26px, 2.4vw, 44px); letter-spacing: -.04em; line-height: 1.06; margin-bottom: 14px; }
+.model-stage { position: relative; align-self: stretch; min-width: 0; }
+#plannerDrone, .drone-poster { position: absolute; inset: 0 -2% 34px -2%; }
+#plannerDrone[data-ready] { cursor: grab; border-radius: 20px; }
+#plannerDrone[data-ready] + .drone-poster { display: none; }
+.drone-poster { background: url("/static/films/daylight.webp") center / contain no-repeat; mix-blend-mode: multiply; pointer-events: none; }
+[data-theme=dark] .drone-poster { background-image: url("/static/films/orbit.webp"); mix-blend-mode: screen; }
+.model-tools {
+  position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
+  background: var(--glass); border: 1px solid var(--rim); border-radius: 28px;
+  font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--soft);
+}
+.model-tools button { display: grid; place-items: center; width: 34px; height: 32px; border-radius: 50%; color: var(--text); }
+.model-tools button:hover { background: var(--tab); }
+.model-tools span { padding: 0 10px 0 0; }
+#resetView svg, #openAdvanced svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; width: 21px; height: 21px; }
+#plannerMotion svg { width: 15px; height: 15px; fill: currentColor; }
+#plannerMotion { position: relative; }
+#plannerMotion::before { content: ""; position: absolute; inset: 8px auto 8px 0; width: 1px; background: var(--rim); }
+
+/* The rings share one scale (0–100%). Flight time uses published endurance. */
+.metrics {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
+  border-block: 1px solid var(--rim); padding: clamp(22px, 1.85vw, 38px) 0;
+}
+.metric {
+  display: flex; gap: clamp(9px, 1.3cqw, 18px); align-items: center;
+  color: var(--soft); font-size: clamp(13px, 1.03vw, 17px); font-weight: 480; letter-spacing: -.012em;
+}
+.metric > div { min-width: 0; }
+.metrics.unavailable .gauge { color: var(--soft); }
+.metrics.unavailable .time small { display: none; }
+.metric strong {
+  display: block; margin: 3px 0; font-size: clamp(23px, 3.05cqw, 40px); line-height: 1.16;
+  letter-spacing: -.036em; font-weight: 620; white-space: nowrap; color: var(--text);
+}
+.metric small { font-size: .7em; font-weight: 520; }
+.metric .sub { font-size: clamp(11px, .9vw, 14px); letter-spacing: -.014em; color: var(--soft); }
+.battery { --ink: var(--green); }
+.time { --ink: var(--blue); }
+.reliability { --ink: var(--violet); }
+.saving { --ink: var(--amber); }
+.saving.extra { --ink: var(--coral); }
+.gauge { flex: none; width: clamp(44px, 6.55cqw, 84px); color: var(--ink); fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; }
+.gauge g { stroke-width: 1.85; stroke-linejoin: round; }
+.gauge .track { opacity: .19; }
+.gauge .arc {
+  transform-origin: center; transform: rotate(-90deg); stroke-dasharray: 100; stroke-dashoffset: 100;
+  transition: stroke-dashoffset .62s cubic-bezier(.2,.75,.25,1);
+}
+.metrics.visible .arc { stroke-dashoffset: calc(100 - var(--progress, 0)); }
+.flight-details summary {
+  cursor: pointer; display: flex; align-items: center; gap: 13px; padding: 18px 0 21px;
+  font-size: clamp(13px, 1vw, 16px); line-height: 1.35; font-weight: 500;
+}
+.flight-details summary::after { border-color: currentColor; }
+.flight-details summary:hover { color: var(--accent); }
+#hvCat { color: var(--soft); font-weight: 420; margin-right: auto; }
+.flight-data { padding: 8px 0 var(--pad); }
+.flight-data .legend { margin-top: 7px; }
+.detail-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-top: 14px; color: var(--soft); font-size: 13px; }
+
+/* Floating controls, with advanced assumptions in the same footprint. */
+.controls {
+  border-radius: clamp(20px, 1.65vw, 32px); padding: clamp(20px, 1.85vw, 35px);
+  background: var(--glass); border: 1px solid var(--rim); min-width: 0;
+  box-shadow: 0 8px 30px #05142612, inset 0 1px 0 #ffffff10;
+  -webkit-backdrop-filter: blur(24px) saturate(130%); backdrop-filter: blur(24px) saturate(130%);
+  margin-bottom: var(--inset-panel);
+}
+.controls h3:not(.glabel) { font-size: clamp(22px, 1.65vw, 30px); letter-spacing: -.03em; margin-bottom: clamp(16px, 1.45vw, 28px); }
+.controls .slider .top, #algoLabel { font-size: clamp(14px, 1.01vw, 17px); font-weight: 480; letter-spacing: -.015em; }
+.controls .slider output { color: var(--accent); font-weight: 520; text-align: right; }
+.controls .slider + .slider { margin-top: clamp(10px, 1.02vw, 20px); }
+.controls input[type=range] {
+  height: 30px; margin-top: 2px;
+  background: linear-gradient(90deg, #1682ef, #55b6ff var(--p), var(--range-bg) var(--p)) center / 100% 5px no-repeat;
+}
+.controls input[type=range]:focus-visible { outline-offset: 0; outline-width: 2px; }
+.controls input[type=range]::-webkit-slider-thumb {
+  width: 18px; height: 18px; border: 0; box-shadow: 0 1px 5px #08193740, 0 0 0 0 #439aff24;
+  transition: box-shadow .18s, transform .18s;
+}
+.controls input[type=range]:is(:hover,:active)::-webkit-slider-thumb {
+  transform: scale(1.1); box-shadow: 0 1px 5px #08193730, 0 0 0 6px #439aff33;
+}
+.controls .optimiser { margin-top: clamp(12px, 1.25vw, 22px); border-top: 1px solid var(--rim); padding-top: clamp(14px, 1.2vw, 22px); }
+#algoLabel { margin-bottom: 10px; }
+#algos { background: var(--tray); padding: 4px; border-radius: 13px; }
+#algos button { min-height: clamp(33px, 2.5vw, 41px); border-radius: 10px; color: var(--soft); font-size: clamp(13px, .98vw, 16px); }
+#algos button[aria-pressed=true] { background: var(--tab); color: var(--text); box-shadow: 0 1px 6px #0001, inset 0 0 0 1px var(--rim); }
+#algos button:hover { color: var(--text); }
+#openAdvanced {
+  display: flex; align-items: center; width: 100%; gap: 9px; color: var(--soft);
+  font-size: clamp(14px, 1vw, 17px); font-weight: 480; letter-spacing: -.01em;
+  min-height: 42px; margin: clamp(12px, 1.2vw, 24px) 0 -8px;
+}
+#openAdvanced svg:last-child { margin-left: auto; width: 18px; }
+#openAdvanced:hover { color: var(--text); }
+#backToSettings { margin: -4px 0 15px -4px; color: var(--accent); }
+#advancedSettings .group { border-color: var(--rim); }
+#advancedSettings .glabel { font-size: clamp(15px, 1.1vw, 18px); }
+#advancedSettings .note { color: var(--soft); }
+#advancedSettings .subsystem-link { color: var(--accent); }
+#analysis {
+  margin-top: var(--gap); padding: clamp(24px, 2.25vw, 43px);
+  box-shadow: inset 0 0 0 1px var(--rim); border-radius: clamp(24px, 2vw, 36px);
+}
+[data-theme=dark] #analysis { background: #111318; }
+.analysis-heading { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 14px 24px; }
+.analysis-heading h3 { letter-spacing: -.033em; font-size: clamp(24px, 2vw, 36px); }
+.analysis-heading .legend { margin: 0; font-size: clamp(12px, .95vw, 15px); }
+
+/* Reflow the instruments by the actual room left beside the settings. */
+@container (max-width: 730px) {
+  .chips { border-radius: 19px; }
+  .chip { flex-direction: column; border-radius: 15px; gap: 3px; padding: 8px 5px; font-size: 12px; }
+  .chip svg { width: 19px; height: 19px; }
+  #recommendation { padding-left: 0; }
+  #recommendation h3 { font-size: 16px; }
+  .flight-stage { min-height: 330px; }
+  .metric { font-size: 12px; }
+  .metric strong { font-size: 21px; }
+  .metric .sub { font-size: 11px; }
+}
+@container (max-width: 620px) {
+  .chips { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .chip { flex-direction: row; gap: 6px; font-size: 13px; }
+  .metrics { grid-template-columns: 1fr 1fr; gap: 20px; padding-inline: 3%; }
+  .metric { font-size: 14px; gap: 13px; }
+  .metric strong { font-size: 25px; }
+  .metric .sub { font-size: 12px; }
+  .gauge { width: 53px; }
+  .flight-stage { min-height: 285px; grid-template-columns: 36% 1fr; }
+  #recommendation h3 { font-size: 15px; white-space: normal; }
+  #resultReplay { padding-inline: 1.1em; }
+  #vStar { font-size: 12cqw; }
+}
+@container (max-width: 460px) {
+  .chip { flex-direction: column; font-size: 12px; gap: 3px; padding: 7px 0; }
+  .flight-stage { grid-template-columns: 100%; padding: 10px 0 22px; gap: 12px; }
+  .model-stage { grid-row: 1; height: clamp(172px, 61cqw, 265px); }
+  #plannerDrone, .drone-poster { inset: 0 -2% 32px; }
+  #recommendation { display: grid; grid-template-columns: auto auto; justify-content: space-between; align-items: center; min-height: 107px; }
+  #recommendation h3 { grid-column: 1/-1; margin-bottom: 6px; font-size: 16px; }
+  #resultReplay { font-size: 13px; margin-top: 0; min-height: 41px; }
+  .vstar { margin-top: 0; }
+  #vStar { font-size: 16cqw; }
+  #vStarKmh { font-size: 15px; margin-top: 3px; }
+  .metrics { padding: 18px 0; gap: 18px 10px; }
+  .metric { gap: 8px; font-size: 12px; }
+  .metric strong { font-size: clamp(19px, 6.1cqw, 24px); }
+  .metric .sub { font-size: 11px; }
+  .gauge { width: clamp(35px, 13cqw, 53px); }
+  .flight-details summary { font-size: 12px; gap: 8px; min-height: 70px; }
+  #hvCat { max-width: 57%; }
+  #infeasible { min-height: 107px; font-size: 13px; }
+  #infeasible b { font-size: 23px; margin-bottom: 8px; }
+}
+@container (max-width: 305px) {
+  .chip { font-size: 11px; letter-spacing: -.03em; }
+  .chip[data-cat=SAR] span { white-space: normal; line-height: 1.15; }
+  .metric { gap: 5px; font-size: 11.5px; }
+  .metric .sub { font-size: 10.5px; }
+  .metric strong { font-size: 18px; }
+  .metrics { gap: 17px 6px; }
+  #resultReplay { font-size: 12px; padding: 8px 10px; gap: 5px; }
+}
+@media (min-width: 901px) {
+  .controls { align-self: stretch; display: flex; flex-direction: column; }
+  #flightSettings { display: flex; flex-direction: column; flex: 1; justify-content: space-between; }
+  .planner:has(.flight-details[open]) .controls { align-self: start; }
+}
+@media (min-width: 901px) and (max-width: 1210px) {
+  .planner { grid-template-columns: minmax(0, 1fr) 306px; }
+  .controls { padding-inline: 18px; }
+  .controls .slider .top { font-size: 13px; }
+}
+@media (max-width: 900px) {
+  .planner { display: block; padding: var(--inset-panel); }
+  .planner::before {
+    height: min(665px, 53%); background-size: 100% 100%, cover;
+    mask-image: linear-gradient(#000 0% 76%, transparent);
+  }
+  .flight-view { padding: 4px 5px 0; }
+  .controls { margin: 0; padding: 0 16px 20px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  #planner .mobile-result {
+    margin: 0 -16px 18px; padding-inline: 16px; border-radius: 19px 19px 0 0;
+    background: var(--glass); border-bottom-color: var(--rim);
+  }
+  #flightSettings, #advancedSettings { scroll-margin-top: 62px; }
+  #advancedSettings { min-height: 430px; }
+  .controls input[type=range] { height: 34px; }
+  .controls .slider .top { font-size: 15px; }
+  #analysis { padding: 22px; }
+  #planner .planner-actions { gap: 8px; }
+  .flight-details .conditions-readout { display: grid; gap: 7px; }
+  .flight-details .conditions-readout span { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+}
+@media (min-width: 601px) and (max-width: 900px) {
+  #flightSettings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 32px; row-gap: 12px; }
+  #flightSettings > h3 { grid-column: 1/-1; margin: 0; }
+  #flightSettings .slider { margin: 0; }
+  #flightSettings .optimiser { margin: 0; padding: 0; border: 0; }
+  #algoLabel { margin-bottom: 4px; }
+  #openAdvanced { grid-column: 1/-1; margin-top: 0; }
+  .controls .slider .top { font-size: clamp(13px,1.7vw,15px); }
+}
+@media (max-width: 740px) {
+  #planner { padding-top: 26px; }
+  #planner .section-head { margin-inline: 3px; }
+  #plannerTitle { font-size: clamp(32px,8vw,42px); }
+  .planner-actions { width: 100%; }
+  .planner-actions .preset { flex: 1; min-width: 0; }
+  #examples, #examples:has(option:checked:not([value=""])) { width: 100%; }
+  .planner { --inset-panel: 12px; }
+  .planner::before { height: 615px; }
+  .mobile-result { font-size: 13px; padding-block: 13px; }
+  .analysis-heading .legend { gap: 9px 14px; }
+  #analysis { padding: 20px 16px; }
+  #planner .ex-note { font-size: 14px; }
+}
+@media (max-width: 385px) {
+  .planner { --inset-panel: 9px; }
+  .controls { padding-inline: 13px; }
+  #planner .mobile-result { margin-inline: -13px; padding-inline: 13px; }
+  .controls .slider .top { gap: 7px; font-size: 13px; }
+  #reset { padding-inline: 12px; }
+  #examples { padding-left: 13px; }
+  #analysis { padding-inline: 12px; }
+}
+@media (pointer: coarse) {
+  .controls input[type=range] { height: 38px; }
+  .controls input[type=range]::-webkit-slider-thumb { width: 22px; height: 22px; }
+  #algos button { min-height: 39px; }
+  .model-tools button { height: 38px; width: 39px; }
+}

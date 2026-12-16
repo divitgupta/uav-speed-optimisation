@@ -8,31 +8,52 @@
         min="${min}" max="${max}" step="${step}" ${name === "seed" ? 'placeholder="0"' : "required"}>
     </label>`;
   panel.innerHTML = `
-    <form id="uncertaintyForm">
-      <div class="study-heading">
-        <div><h3>Monte Carlo simulation</h3>
-          <p class="study-note">Estimate the chance of finishing the mission on one battery without a failure.</p></div>
+    <div class="study-stage">
+      <div class="study-visual mc-preview">
+        <div class="mc-wind-caption"><span>Mean headwind</span><strong id="mcWindMean"></strong></div>
+        <div class="mc-bell" aria-hidden="true">
+          <svg viewBox="0 0 300 100" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="windFill" x1="0" y1="0" x2="0" y2="1">
+                <stop stop-color="var(--blue)" stop-opacity=".68"/><stop offset="1" stop-color="var(--blue)" stop-opacity=".05"/>
+              </linearGradient>
+              <linearGradient id="windStroke"><stop stop-color="var(--violet)"/><stop offset=".5" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--violet)"/></linearGradient>
+            </defs>
+            <path id="mcBell" fill="url(#windFill)" stroke="url(#windStroke)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+            <path id="mcInterval" fill="var(--blue)" fill-opacity=".2"/>
+            <path id="mcBounds" stroke="var(--accent)" stroke-dasharray="4 4" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+          </svg>
+        </div>
+        <div id="mcWindCaption"></div>
+      </div>
+      <form id="uncertaintyForm" class="study-console">
+        <div class="study-heading">
+          <h3>Monte Carlo simulation</h3>
+          <button type="reset" class="reset">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.5 9a8.5 8.5 0 1 1-.3 5"/></svg>Reset settings
+          </button>
+        </div>
+        <p class="study-note">Estimate the chance of finishing the mission on one battery without a failure.</p>
+        <div class="study-fields">
+          ${field("success_target", "Success target (%)", +(state.p.rmin * 100).toFixed(3), 50, 99.999, 0.001)}
+          ${field("samples", "Samples", 2000, 100, 20000, 1)}
+          ${field("seed", "Random seed", 0, 0, 1000000000, 1)}
+        </div>
+        <details id="uncertaintySpreads">
+          <summary class="glabel">Variation assumptions</summary>
+          <p class="study-note">Each spread is one standard deviation. The failure rate varies by the factor shown in either direction. Use the same seed to repeat a run.</p>
+          <div class="study-fields">
+            ${field("headwind_sd", "Wind (m/s)", 2, 0, 15)}
+            ${field("mass_sd", "Take-off mass (%)", 5, 0, 50)}
+            ${field("battery_sd", "Usable energy (%)", 5, 0, 50)}
+            ${field("lam0_factor", "Failure rate (× or ÷)", 2, 1, 10)}
+          </div>
+        </details>
         <div class="study-actions">
-          <button type="reset" class="reset">Reset settings</button>
           <button type="submit" class="btn primary small" id="runUncertainty">Run simulation</button>
         </div>
-      </div>
-      <div class="study-fields">
-        ${field("success_target", "Success target (%)", +(state.p.rmin * 100).toFixed(3), 50, 99.999, 0.001)}
-        ${field("samples", "Samples", 2000, 100, 20000, 1)}
-        ${field("seed", "Random seed", 0, 0, 1000000000, 1)}
-      </div>
-      <details id="uncertaintySpreads">
-        <summary class="glabel">Variation assumptions</summary>
-        <p class="study-note">Each spread is one standard deviation. The failure rate varies by the factor shown in either direction. Use the same seed to repeat a run.</p>
-        <div class="study-fields">
-          ${field("headwind_sd", "Wind (m/s)", 2, 0, 15)}
-          ${field("mass_sd", "Take-off mass (%)", 5, 0, 50)}
-          ${field("battery_sd", "Usable energy (%)", 5, 0, 50)}
-          ${field("lam0_factor", "Failure rate (× or ÷)", 2, 1, 10)}
-        </div>
-      </details>
-    </form>
+      </form>
+    </div>
     <p class="study-status" id="uncertaintyStatus" role="status" hidden></p>
     <p class="study-error" id="uncertaintyError" role="alert" hidden></p>
     <div id="uncertaintyResults" hidden></div>`;
@@ -42,7 +63,30 @@
   const target = form.elements.success_target;
   let followPlanner = true;
   run.disabled = !Number.isFinite(state.p.vmax);
+  // The model samples headwind from a normal distribution. Show its input
+  // range before the run, separately from the measured success probabilities.
+  let lastWind;
+  function drawWind() {
+    const mean = state.p.headwind, sd = form.elements.headwind_sd.valueAsNumber;
+    const key = mean + "/" + sd;
+    if (key === lastWind) return;
+    lastWind = key;
+    get("mcWindMean").textContent = fmt(mean) + " m/s";
+    const valid = form.elements.headwind_sd.validity.valid;
+    get("mcWindCaption").textContent = !valid ? "Enter a wind spread from 0 to 15 m/s." : sd === 0
+      ? "Fixed wind for every sample."
+      : `About 68% of wind samples fall between ${fmt(mean - sd, 2)} and ${fmt(mean + sd, 2)} m/s.`;
+    const unit = 150 * sd / Math.max(6, 3 * sd);
+    const curve = (lo, hi) => Array.from({length: 81}, (_,i) => {
+      const z = lo + i / 80 * (hi - lo);
+      return `${i ? "L" : "M"}${(150 + z*unit).toFixed(2)} ${(100 - 95 * Math.exp(-.5*z*z)).toFixed(2)}`;
+    }).join("");
+    get("mcBell").setAttribute("d", valid ? sd ? curve(-3,3) : "M150 100V5" : "");
+    get("mcInterval").setAttribute("d", valid && sd ? curve(-1,1) + `V100H${150-unit}Z` : "");
+    get("mcBounds").setAttribute("d", valid && sd ? `M${150-unit} 100V42 M150 100V5 M${150+unit} 100V42` : "");
+  }
   function invalidate() {
+    drawWind();
     window.cancelStudy(panel.id);
     results.hidden = status.hidden = error.hidden = true;
     run.disabled = !Number.isFinite(state.p.vmax);
@@ -57,7 +101,7 @@
     if (event.target === target) followPlanner = false;
     invalidate();
   });
-  form.addEventListener("reset", () => { followPlanner = true; invalidate(); });
+  form.addEventListener("reset", () => { followPlanner = true; invalidate(); requestAnimationFrame(drawWind); });
   form.addEventListener("invalid", event => {
     const details = event.target.closest("details");
     if (details) details.open = true;
@@ -161,7 +205,8 @@
         <div>
           <div class="mc-curve">
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <polygon points="0,100 ${line} 100,100" fill="var(--blue)" fill-opacity=".09"/>
+              <defs><linearGradient id="successFill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".4"/><stop offset="1" stop-color="var(--blue)" stop-opacity=".015"/></linearGradient></defs>
+              <polygon points="0,100 ${line} 100,100" fill="url(#successFill)"/>
               <polyline points="${line}" fill="none" stroke="var(--blue)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
               <path d="M0 ${y(d.success_target)}h100" stroke="var(--amber)" stroke-width="1.6" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>
             </svg>

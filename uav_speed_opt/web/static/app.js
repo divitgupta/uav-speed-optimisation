@@ -138,6 +138,7 @@ async function init() {
       button.className = "chip";
       button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${SHORT[k]}</span>`;
       button.dataset.cat = k;
+      button.title = CATS[k].title;
       button.onclick = () => selectCat(k);
       $("cats").appendChild(button);
       $("bmCategory").add(new Option(CATS[k].title, k));
@@ -182,7 +183,6 @@ function resetMission() {
   selectCat(state.cat);
 }
 $("reset").onclick = resetMission;
-$("bmCategory").onchange = (event) => renderBenchmark(event.target.value);
 
 /* ---------- example missions (3 per category; drone values stay at the benchmark defaults) ---------- */
 const EXAMPLES = {
@@ -254,10 +254,11 @@ function schedule(ms = 120) {
   if (!CATS) return;
   clearTimeout(timer);
   ctrl?.abort();
-  window.dispatchEvent(new CustomEvent("plannerchange", { detail: { params: { ...state.p } } }));
+  window.dispatchEvent(new CustomEvent("plannerchange", { detail: { params: { ...state.p }, categoryKey: state.cat } }));
   $("requestError").hidden = true;
   $("results").setAttribute("aria-busy", "true");
   $("compare").disabled = true;
+  $("compare").querySelector("span").textContent = "Run all three";
   if (comparison) {
     comparison.abort();
     comparison = null;
@@ -273,10 +274,11 @@ function showError(error) {
   $("requestMessage").textContent = error.message || "Couldn’t update the model.";
   $("requestError").hidden = false;
   $("results").setAttribute("aria-busy", "false");
-  $("results").hidden = true;
+  $("results").hidden = $("analysis").hidden = true;
   ["hvV", "hvE", "hvT", "hvR"].forEach((id) => setReading(id, "–"));
   $("chP").hidden = $("watchReplay").hidden = true;
   $("quickSpeed").textContent = "Model unavailable";
+  $("paretoSpeed").hidden = true;
   if (CATS) window.updateReplay?.({ ok: false });
   $("rpNone").hidden = true;
   $("rpHeadline").textContent = "Replay is unavailable until the model reconnects.";
@@ -302,9 +304,17 @@ async function run() {
 const FAILS_AT_10 = { battery: "the battery runs out", reliability: "it misses the reliability target",
   headwind: "it can't beat the headwind" };
 
+function setGauge(name, ratio, description) {
+  const metric = $(name + "Metric");
+  metric.style.setProperty("--progress", Math.max(0, Math.min(100, ratio * 100)));
+  metric.title = description;
+}
+
 function render(d) {
   $("infeasible").hidden = d.ok;
-  $("recommendation").hidden = $("metrics").hidden = $("resultReplay").hidden = !d.ok;
+  $("recommendation").hidden = $("speedRange").hidden = !d.ok;
+  $("metrics").classList.toggle("unavailable", !d.ok);
+  $("flightComparison").hidden = !d.ok;
   $("watchReplay").hidden = !d.ok;
   $("algoTag").textContent = `${d.algo} · ${fmt(d.runtime_ms, d.runtime_ms < 10 ? 2 : 0)} ms · ${d.evaluations} evaluations`;
   const { vmax, distance, headwind, rmin } = state.p;
@@ -312,7 +322,7 @@ function render(d) {
   $("analysis").hidden = blocked;
   if (!d.ok) {
     $("limitReason").textContent = blocked
-      ? `The ${fmt(headwind)} m/s headwind leaves no forward speed. Reduce the headwind or choose a faster drone.`
+      ? `The ${fmt(headwind)} m/s headwind stops forward flight. Reduce it or select a faster drone.`
       : "The battery or reliability limit is too restrictive. Try reducing the distance, payload or headwind.";
   }
   $("hvCat").textContent = `${SHORT[state.cat]} · ${fmt(distance)} km${headwind ? ` · ${windLabel(headwind)}` : ""}`;
@@ -330,9 +340,17 @@ function render(d) {
   const sameMeasure = $("hvELabel").textContent === energyLabel;
   setReading("hvE", energyText, sameMeasure);
   $("hvELabel").textContent = energyLabel;
-  if (d.ok) {
+  $("mRsub").textContent = `Target ${percent(rmin, 2)}`;
+  $("savingMetric").classList.toggle("extra", extra);
+  if (!d.ok) {
+    // Keep the controls in place when a slider crosses the feasibility limit.
+    setReading("batteryUsed", "–");
+    setReading("mE", fmt(d.battery_kJ, 0) + " kJ usable", false);
+    $("mTsub").textContent = fmt(state.p.endurance) + " min rated";
+    $("savingContext").textContent = "No comparison";
+    for (const name of ["battery", "time", "reliability", "saving"]) setGauge(name, 0, "No feasible speed");
+  } else {
     const animate = !!lastCharts?.data.ok;
-    setReading("vStar", fmt(d.v_star), animate);
     setReading("vStarKmh", `${fmt(d.v_star * 3.6)} km/h`, animate);
     $("sbMax").textContent = `${fmt(vmax)} m/s`;
     const position = (v) => `${(100 * v) / vmax}%`;
@@ -344,15 +362,15 @@ function render(d) {
     $("speedbar").title = `Feasible ${fmt(d.feasible_min)}–${fmt(d.feasible_max)} m/s · Trade-off ${zone} m/s`;
     $("speedbar").setAttribute("aria-label", $("speedbar").title);
     setReading("mE", `${fmt(d.E, d.E < 100 ? 1 : 0)} kJ`, animate);
-    $("mEbar").style.width = `${Math.min(100, d.energy_pct)}%`;
-    $("mEsub").textContent = `${fmt(d.energy_pct, 0)}% of ${fmt(d.battery_kJ, 0)} kJ available`;
-    setReading("mT", `${fmt(d.T)} min`, animate);
-    $("mTsub").textContent = `${fmt(d.v_star - headwind)} m/s over ground`;
-    setReading("mR", percent(d.R, 2), animate);
-    $("mRsub").textContent = `Target ≥ ${percent(rmin, 2)}`;
-    $("mSLabel").textContent = energyLabel;
-    setReading("mS", energyText, sameMeasure && animate);
-    $("mS").classList.toggle("good", saved != null && !extra);
+    setReading("batteryUsed", fmt(d.energy_pct, d.energy_pct < 1 ? 1 : 0) + "%", animate);
+    $("mTsub").textContent = `of ${state.p.endurance} min rated`;
+    $("groundSpeed").textContent = `Ground speed ${fmt(d.v_star - headwind)} m/s`;
+    $("savingContext").textContent = saved == null ? "No baseline" : "vs 10 m/s";
+    setGauge("battery", d.energy_pct / 100, `${fmt(d.E)} of ${fmt(d.battery_kJ)} kJ available`);
+    setGauge("time", d.T / state.p.endurance, `${fmt(d.T)} min of ${fmt(state.p.endurance)} min published flight time`);
+    setGauge("reliability", d.R, `Estimated reliability ${percent(d.R, 2)} · Target ≥ ${percent(rmin, 2)}`);
+    setGauge("saving", Math.abs(saved ?? 0), saved == null ? "No comparison possible at 10 m/s" :
+      `${energyLabel} compared with ${fmt(d.baseline.E)} kJ at 10 m/s`);
     const failsOn = d.baseline?.fails_on;
     if (failsOn) {
       $("mSsub").textContent = `At 10 m/s the mission fails: ${FAILS_AT_10[failsOn]}`;
@@ -439,7 +457,7 @@ window.addEventListener("themechange", () => {
 const chartConfig = { displayModeBar: false, responsive: true };
 const chartFont = '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif';
 function chartLayout(title) {
-  const axis = { zeroline: false, nticks: 5, ticklabelstandoff: 3, automargin: true, color: C.muted };
+  const axis = { zeroline: false, nticks: 5, ticks: "", ticklabelstandoff: 6, automargin: true, color: C.muted };
   return {
     uirevision: chartRevision, // Keep zoom and legend visibility when only the palette changes.
     title: { text: title, x: 0.04, xanchor: "left", y: 0.96, yanchor: "top",
@@ -450,13 +468,34 @@ function chartLayout(title) {
     hovermode: "closest", dragmode: matchMedia("(pointer: coarse)").matches ? false : "zoom",
     hoverlabel: { bgcolor: C.tooltip, bordercolor: C.tooltipLine, font: { color: "white", family: chartFont, size: 12 } },
     xaxis: { ...axis, showgrid: false, showline: true, linecolor: C.grid,
+      // A dotted guide drops from the hovered point to the axis.
+      showspikes: true, spikemode: "across", spikesnap: "data", spikedash: "dot",
+      spikethickness: 1, spikecolor: C.muted,
       title: { text: "Airspeed (m/s)", font: { size: 11 }, standoff: 7 } },
-    yaxis: { ...axis, gridcolor: C.grid },
+    yaxis: { ...axis, gridcolor: C.grid, griddash: "dot" },
   };
+}
+
+const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(",");
+
+// Two wider, faint copies of a line drawn underneath it, so the curve glows like the
+// rest of the interface. They ignore the pointer, so hover still reads the real curve.
+function glow(x, y, rgb) {
+  const alpha = document.documentElement.dataset.theme === "dark" ? 1 : 0.6;
+  return [[14, 0.09], [7, 0.2]].map(([width, a]) => ({ x, y, mode: "lines", hoverinfo: "skip",
+    showlegend: false, line: { color: `rgba(${rgb},${a * alpha})`, width } }));
+}
+
+// A soft ring behind the recommended point. Its uid gives it a stable class for the pulse in style.css.
+function halo(x, y) {
+  const rgb = rgbOf(C.orange);
+  return { x: [x], y: [y], uid: "halo", mode: "markers", hoverinfo: "skip", showlegend: false, cliponaxis: false,
+    marker: { size: 24, color: `rgba(${rgb},.16)`, line: { color: `rgba(${rgb},.5)`, width: 1 } } };
 }
 
 function emptyChart(id, title, message) {
   const layout = chartLayout(title);
+  $(id).setAttribute("aria-label", `${title}. ${message}.`);
   layout.xaxis.visible = layout.yaxis.visible = false;
   layout.annotations = [{ text: message, x: 0.5, y: 0.5, xref: "paper", yref: "paper", showarrow: false, font: { size: 13 } }];
   Plotly.react(id, [], layout, chartConfig);
@@ -467,36 +506,88 @@ function recommendation(x, y, hovertemplate) {
     marker: { size: 11, color: C.orange, line: { color: C.panel, width: 2 } } };
 }
 
+// The chart loader pre-renders offscreen. Reveal each trace only on its first appearance.
+const chartMotion = () => document.documentElement.dataset.motion !== "off"
+  && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+const curveReveal = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    curveReveal.unobserve(target);
+    if (chartMotion()) target.querySelector(".scatterlayer")?.animate?.(
+      [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0)" }],
+      { id: "uav-reveal", duration: 540, easing: "cubic-bezier(.22,.65,.3,1)" });
+  }
+}, { threshold: 0.12 }) : null;
+
 function drawCurves(d, rmin) {
   const { V, E, T, R } = d.curves;
   const speeds = [0, V[V.length - 1] * 1.05]; // Room for the marker even at peak speed.
-  function curve(id, title, values, color, chosen, format, limit, range) {
+  const dark = document.documentElement.dataset.theme === "dark";
+  function curve(id, title, values, rgb, chosen, format, limit, range) {
+    const graph = $(id);
+    const color = `rgb(${rgb})`;
     const layout = chartLayout(title);
+    layout.title.text = `<span style="color:${color}">●</span>  ${title}`;
+    layout.title.x = 0;
+    layout.title.y = 0.985;
+    layout.title.font.size = 16;
+    layout.font.size = layout.xaxis.title.font.size = 12;
+    layout.margin = { l: id === "chR" ? 55 : 44, r: 12, t: 46, b: 49 };
+    layout.hoverlabel = { bgcolor: dark ? "#222833" : "#ffffff", bordercolor: color,
+      font: { color: C.text, size: 13, family: chartFont }, align: "left" };
     layout.xaxis.range = speeds;
     layout.yaxis.range = range;
+    layout.yaxis.gridcolor = dark ? "rgba(205,224,255,.12)" : "rgba(51,82,120,.12)";
     layout.shapes = [];
     if (id === "chR") layout.yaxis.tickformat = ".1%";
     if (limit != null) {
-      layout.shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, y0: limit, y1: limit,
-        line: { color: C.coral, width: 1.5, dash: "dash" } });
+      layout.shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, y0: limit, y1: limit, layer: "between",
+        line: { color: C.coral, width: 1.5, dash: "5px,5px" } });
+    }
+    if (limit != null && limit > range[1]) {
+      // Keep the low-speed asymptote out of view without hiding a high battery limit.
+      layout.annotations = [{ xref: "paper", yref: "paper", x: 1, y: 1, xanchor: "right",
+        yanchor: "bottom", yshift: 25, text: `Limit ${fmt(limit)} kJ`, showarrow: false,
+        font: { color: C.muted, size: 12 } }];
     }
     const hover = `<b>${format}</b><br>%{x:.2f} m/s<extra></extra>`;
-    const traces = [{ x: V, y: values, mode: "lines", line: { color, width: 2.5 }, hovertemplate: hover }];
+    // Anchor the gradient to the visible Y range, not the off-screen peak near zero ground speed.
+    const traces = [...glow(V, values, rgb), { x: V, y: values, mode: "lines", line: { color, width: 2.7 },
+      fill: "tozeroy", fillgradient: { type: "vertical", start: range[0], stop: range[1],
+        colorscale: [[0, `rgba(${rgb},.015)`], [0.45, `rgba(${rgb},.16)`], [1, `rgba(${rgb},.39)`]] },
+      hoveron: "points", hovertemplate: hover }];
     if (d.ok) {
       layout.shapes.push(
         { type: "rect", yref: "paper", x0: d.feasible_min, x1: d.feasible_max, y0: 0, y1: 1,
           fillcolor: C.band, line: { width: 0 }, layer: "below" },
+        // Faint edges so the feasible band reads as a defined zone.
+        ...[d.feasible_min, d.feasible_max].map(x => ({ type: "line", yref: "paper", x0: x, x1: x, y0: 0, y1: 1,
+          line: { color: `rgba(${rgbOf(C.blue)},.35)`, width: 1, dash: "dot" }, layer: "below" })),
         { type: "line", yref: "paper", x0: d.v_star, x1: d.v_star, y0: 0, y1: 1,
           line: { color: C.orange, width: 1.5, dash: "dot" }, layer: "below" }
       );
-      traces.push(recommendation(d.v_star, chosen, hover));
+      const point = recommendation(d.v_star, chosen, "Recommended<br>" + hover);
+      // A large marker loses Plotly's hover tie-break to nearby samples.
+      // Use the stroke for visual size so the centre reports the exact result.
+      point.marker = { size: 6, color: C.orange, line: { color: C.orange, width: 5 } };
+      traces.push(halo(d.v_star, chosen), point);
     }
-    Plotly.react(id, traces, layout, chartConfig);
+    const previous = graph.layout?.uirevision;
+    graph.setAttribute("role", "group");
+    graph.setAttribute("aria-label", `${title} by airspeed. ` + (d.ok
+      ? `${id === "chR" ? percent(chosen, 3) : fmt(chosen, 2)} at the recommended ${fmt(d.v_star, 2)} m/s.`
+      : "No feasible speed."));
+    Plotly.react(graph, traces, layout, chartConfig).then(() => {
+      if (previous == null) return curveReveal?.observe(graph);
+      if (previous === chartRevision || !chartMotion()) return;
+      graph.querySelector(".js-fill")?.animate?.([{ opacity: 0.45 }, { opacity: 1 }],
+        { id: "uav-reveal", duration: 290, easing: "ease-out" });
+    });
   }
 
   const energy = E.filter(Number.isFinite), time = T.filter(Number.isFinite);
   if (!time.length) {
-    ["Energy (kJ)", "Delivery time (min)", "Reliability"].forEach((title, i) =>
+    ["Energy (kJ)", "Flight time (min)", "Reliability"].forEach((title, i) =>
       emptyChart(["chE", "chT", "chR"][i], title, "Headwind prevents flight"));
     return;
   }
@@ -504,91 +595,157 @@ function drawCurves(d, rmin) {
   const eMax = Math.min(Math.max(...energy) * 1.05, (d.ok ? d.E : Math.min(...energy)) * 3.5);
   const tMax = Math.min(Math.max(...time) * 1.05, (d.ok ? d.T : Math.min(...time)) * 5);
   const rMin = Math.max(0, Math.min(rmin, Math.max(...R)) - 0.003);
-  curve("chE", "Energy (kJ)", E, C.blue, d.E, "%{y:,.1f} kJ", d.battery_kJ, [0, eMax]);
-  curve("chT", "Delivery time (min)", T, C.green, d.T, "%{y:.2f} min", null, [0, tMax]);
-  curve("chR", "Reliability", R, C.violet, d.R, "%{y:.3%}", rmin, [rMin, 1.0003]);
+  curve("chE", "Energy (kJ)", E, dark ? "83,224,169" : "5,136,87", d.E, "%{y:,.1f} kJ", d.battery_kJ, [0, eMax]);
+  curve("chT", "Flight time (min)", T, dark ? "98,184,255" : "0,108,218", d.T, "%{y:.2f} min", null, [0, tMax]);
+  const reliability = R.map((r, i) => Number.isFinite(T[i]) ? r : null);
+  const rMax = 1 + Math.max(0.0003, (1 - rMin) * 0.055);
+  curve("chR", "Reliability", reliability, dark ? "193,160,255" : "119,74,198", d.R, "%{y:.3%}", rmin, [rMin, rMax]);
 }
 
 function drawPareto(d) {
-  const title = "Energy vs delivery time";
-  if (!d.ok) return emptyChart("chP", title, "No feasible speeds for this mission");
-  const { E, T, feasible } = d.curves;
-  const times = [], energies = [];
-  T.forEach((t, i) => { if (feasible[i]) { times.push(t); energies.push(E[i]); } });
-  const hover = "<b>%{y:,.2f} kJ</b><br>%{x:.2f} min<extra></extra>";
-  const traces = [
-    { x: times, y: energies, mode: "lines", name: "Feasible speeds", line: { color: C.feasible, width: 2 }, hovertemplate: hover },
-    { x: d.pareto.T, y: d.pareto.E, mode: "lines", name: "Pareto front", line: { color: C.blue, width: 4 }, hovertemplate: hover },
-  ];
+  const graph = $("chP");
+  graph.setAttribute("role", "group");
+  if (!d.ok) return emptyChart("chP", "", "No feasible speeds for this mission");
+  const dark = document.documentElement.dataset.theme === "dark";
+  const { E, T, V, feasible } = d.curves;
+  const times = [], energies = [], speeds = [];
+  T.forEach((t, i) => {
+    if (!feasible[i]) return;
+    times.push(t);
+    energies.push(E[i]);
+    speeds.push(V[i]);
+  });
+
+  // Focus on the trade-off and a short stretch of slower feasible speeds.
+  // If one speed wins on both objectives, show the full feasible curve instead.
+  const front = d.pareto;
+  const single = front.T.length < 2;
+  const tMin = Math.min(d.T, ...times);
+  const tFront = Math.max(d.T, ...front.T);
+  const tMax = single ? Math.max(d.T, ...times) : tFront + (tFront - tMin) * 0.65;
+  const eMin = Math.min(d.E, ...energies);
+  const eMax = Math.max(d.E, ...energies.filter((_, i) => times[i] <= tMax));
+  const dx = Math.max(tMax - tMin, d.T * 0.01);
+  const dy = Math.max(eMax - eMin, d.E * 0.00025);
+  const labelBelow = single || d.T - tMin > dx * 0.35;
+  const layout = chartLayout("");
+  layout.margin = { l: 58, r: 15, t: 10, b: 83 };
+  layout.font.size = 12;
+  layout.xaxis.range = [Math.max(0, tMin - dx * 0.085), tMin + dx * 1.05];
+  layout.yaxis.range = [Math.max(0, eMin - dy * (labelBelow ? 0.24 : 0.12)), eMin + dy * (labelBelow ? 1.12 : 1.22)];
+  layout.xaxis.title = { text: "Flight time (min)", font: { size: 12 }, standoff: 8 };
+  layout.yaxis.title = { text: "Energy (kJ)", font: { size: 12 }, standoff: 8 };
+  layout.yaxis.gridcolor = dark ? "rgba(205,224,255,.12)" : "rgba(51,82,120,.12)";
+  layout.showlegend = true;
+  layout.legend = { orientation: "h", xref: "container", yref: "container",
+    x: 0.5, xanchor: "center", y: 0, yanchor: "bottom", font: { size: 12 } };
+  layout.hoverlabel = { bgcolor: dark ? "#222833" : "#ffffff", bordercolor: C.blue,
+    font: { color: C.text, size: 13, family: chartFont }, align: "left" };
+
+  const detail = "%{y:,.2f} kJ · %{x:.3f} min<extra></extra>";
+  const hover = "<b>%{customdata:.2f} m/s</b><br>" + detail;
+  const fillgradient = { type: "vertical", start: layout.yaxis.range[0], stop: layout.yaxis.range[1],
+    colorscale: [[0, "rgba(63,156,255,.02)"], [1, "rgba(63,156,255,.36)"]] };
+  const traces = [{ x: times, y: energies, customdata: speeds, mode: "lines", name: "Feasible speeds",
+    line: { color: single ? C.blue : C.feasible, width: single ? 3 : 2.2 },
+    fill: "tozeroy", fillgradient, hoveron: "points", hovertemplate: hover }];
+  // Only the blue curve the eye should follow gets the glow.
+  if (single) traces.unshift(...glow(times, energies, rgbOf(C.blue)));
+  else {
+    // The server returns the Pareto front in increasing airspeed order.
+    traces.push(...glow(front.T, front.E, rgbOf(C.blue)));
+    traces.push({ x: front.T, y: front.E, customdata: speeds.slice(-front.T.length),
+      name: "Pareto front", mode: "lines", line: { color: C.blue, width: 3.7 },
+      fill: "tozeroy", fillgradient, hoveron: "points", hovertemplate: hover });
+  }
   if (d.nsga_points) {
     traces.push({ x: d.nsga_points.T, y: d.nsga_points.E, mode: "markers", name: "NSGA-II",
-      marker: { color: C.panel, size: 6, line: { color: C.violet, width: 1.5 } }, hovertemplate: hover });
+      marker: { color: C.panel, size: 5, line: { color: C.violet, width: 1.5 } },
+      hovertemplate: "<b>NSGA-II</b><br>" + detail });
   }
-  traces.push(recommendation(d.T, d.E, hover));
-  const layout = chartLayout(title);
-  layout.xaxis.title.text = "Delivery time (min)";
-  layout.yaxis.title = { text: "Energy (kJ)", font: { size: 12 }, standoff: 8 };
-  layout.showlegend = true;
-  layout.legend = { orientation: "h", x: 0.5, xanchor: "center", y: -0.23, yanchor: "top", font: { size: 12 } };
-  layout.margin = { l: 65, r: 18, t: 50, b: 90 };
-  // Focus on the Pareto front while retaining context for a single optimal speed.
-  const xs = [...d.pareto.T, d.T], ys = [...d.pareto.E, d.E];
-  const dx = Math.max(Math.max(...xs) - Math.min(...xs), d.T * 0.08);
-  const dy = Math.max(Math.max(...ys) - Math.min(...ys), d.E * 0.015);
-  layout.xaxis.range = [Math.min(...xs) - dx * 0.25, Math.max(...xs) + dx];
-  layout.yaxis.range = [Math.min(...ys) - dy * 0.25, Math.max(...ys) + dy];
-  Plotly.react("chP", traces, layout, chartConfig);
+  const speed = `${fmt(d.v_star, 2)} m/s`;
+  const point = recommendation(d.T, d.E, `<b>Recommended · ${speed}</b><br>${detail}`);
+  point.marker = { size: 6, color: C.orange, line: { color: C.orange, width: 7 } };
+  point.mode = "markers+text";
+  const shared = single && Math.abs(d.v_energy - d.v_time) < 0.001;
+  point.text = [`<b>${speed}</b>${shared ? " · Best for both" : ""}`];
+  point.textposition = single ? "bottom right" : labelBelow ? "bottom center" : "top right";
+  point.textfont = { color: dark ? "#ffbd65" : "#a94e00", size: 13 };
+  traces.push(halo(d.T, d.E), point);
+  graph.setAttribute("aria-label", `Energy vs flight time. Recommended speed ${speed}, ${fmt(d.E, 2)} kJ in ${fmt(d.T, 3)} minutes.`
+    + (shared ? " This speed also minimises both energy and flight time." : ""));
+  const previous = graph.layout?.uirevision;
+  Plotly.react(graph, traces, layout, chartConfig).then(() => {
+    if (previous == null) return curveReveal?.observe(graph);
+    if (previous === chartRevision || !chartMotion()) return;
+    graph.querySelector(".scatterlayer")?.animate?.([{ opacity: 0.55 }, { opacity: 1 }],
+      { id: "uav-reveal", duration: 290, easing: "ease-out" });
+  });
 }
 
 /* ---------- compare ---------- */
+// The chart runs from energy on the left to time on the right. The planner
+// stores the energy weight, so both controls write to one source of truth.
+const priority = $("tradePriority");
+priority.oninput = () => {
+  const input = sliders.w.input;
+  input.value = (100 - priority.valueAsNumber) / 100;
+  input.dispatchEvent(new Event("input"));
+};
+window.addEventListener("plannerchange", ({ detail: { params } }) => {
+  priority.disabled = false;
+  priority.value = Math.round(100 * (1 - params.w));
+  $("energyWeight").textContent = percent(params.w);
+  $("timeWeight").textContent = percent(1 - params.w);
+  priority.setAttribute("aria-valuetext", sliders.w.input.getAttribute("aria-valuetext"));
+});
+window.addEventListener("missionchange", ({ detail: { data } }) => {
+  $("paretoSpeed").hidden = !data?.ok;
+  if (data?.ok) $("paretoSpeed").textContent = fmt(data.E) + " kJ · " + fmt(data.T) + " min";
+});
+
 function comparisonNotice(text) {
-  $("cmp").querySelector("tbody").innerHTML = `<tr><td colspan="5" class="muted">${text}</td></tr>`;
+  const row = document.createElement("tr");
+  const cell = row.insertCell();
+  cell.colSpan = 5;
+  cell.textContent = text;
+  $("cmp").tBodies[0].replaceChildren(row);
 }
 $("compare").onclick = async () => {
   comparison = new AbortController();
   const { signal } = comparison;
-  $("compare").disabled = true;
+  const button = $("compare"), label = button.querySelector("span");
+  button.disabled = true;
+  label.textContent = "Running…";
   comparisonNotice("Running grid search, SciPy and NSGA-II…");
   try {
     const rows = await request("/api/compare", state.p, signal);
     if (signal.aborted) return;
     const names = { "Weighted sum (SciPy)": "SciPy", "NSGA-II (pymoo)": "NSGA-II" };
-    $("cmp").querySelector("tbody").innerHTML = rows.map((r) =>
-      `<tr><td title="${r.method}">${names[r.method] || r.method}</td><td><b>${fmt(r.v_star, 2)}</b></td><td>${fmt(r.v_energy, 2)}</td>
-      <td>${(r.evaluations ?? 0).toLocaleString()}</td><td>${fmt(r.runtime_ms, r.runtime_ms < 10 ? 2 : 0)} ms</td></tr>`).join("");
+    const fields = [...$("cmp").tHead.rows[0].cells];
+    const speed = n => n == null ? "–" : fmt(n, 2) + " m/s";
+    $("cmp").tBodies[0].replaceChildren(...rows.map(r => {
+      const row = document.createElement("tr");
+      const values = [names[r.method] || r.method, speed(r.v_star), speed(r.v_energy),
+        (r.evaluations ?? 0).toLocaleString(), fmt(r.runtime_ms, r.runtime_ms < 10 ? 2 : 0) + " ms"];
+      values.forEach((value, i) => {
+        const cell = row.insertCell();
+        cell.dataset.label = fields[i].textContent;
+        cell.textContent = value;
+      });
+      row.firstChild.title = r.method;
+      return row;
+    }));
+    label.textContent = "Run again";
   } catch (error) {
-    if (!signal.aborted) comparisonNotice("Couldn’t complete the comparison. Please try again.");
+    if (!signal.aborted) {
+      comparisonNotice("Couldn’t complete the comparison. Please try again.");
+      label.textContent = "Try again";
+    }
   } finally {
-    if (!signal.aborted) $("compare").disabled = false;
+    if (!signal.aborted) button.disabled = false;
   }
 };
-
-/* ---------- benchmark ---------- */
-function scoreChip(s) {
-  if (s == null) return "–";
-  const tone = s >= 60 ? "green" : s >= 30 ? "amber" : "coral";
-  return `<span class="score" style="color:var(--${tone});background:color-mix(in srgb,currentColor 13%,transparent)">${Math.round(s)}</span>`;
-}
-function renderBenchmark(k) {
-  const cat = CATS[k], m = cat.meta;
-  $("bmCategory").value = k;
-  $("bm").parentElement.scrollTo({ top: 0, left: 0, behavior: "instant" });
-  $("bmSummary").innerHTML = [
-    [m.n_companies, "Companies"], [m.n_multirotor, "Free-flight multirotors"],
-    [`${fmt(m.mass_kg, 2)} kg`, "Median mass"], [`${fmt(m.v_max)} m/s`, "Median max speed"],
-    [`${fmt(m.endurance_min)} min`, "Median flight time"], [`${fmt(m.robustness, 0)}/100`, "Median robustness"],
-  ].map(([value, label]) => `<div><b>${value}</b>${label}</div>`).join("");
-  const cols = ["Company", "Flagship model", "Airframe", "MTOW / TOW (kg)", "Max payload (kg)", "Max flight time (min)", "Max speed (m/s)", "Wind resistance (m/s)", "IP rating", "Robustness score (/100)", "Source link"];
-  const head = ["Company", "Model", "Airframe", "Mass (kg)", "Payload (kg)", "Flight time (min)", "Max speed (m/s)", "Wind (m/s)", "IP", "Robustness", "Source"];
-  $("bm").querySelector("thead").innerHTML = `<tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr>`;
-  $("bm").querySelector("tbody").innerHTML = cat.companies.map((r) => `<tr>${cols.map((c) => {
-    const v = r[c];
-    if (c === "Source link") return `<td>${v && /^https?:\/\//.test(v) ? `<a href="${v}" target="_blank" rel="noopener noreferrer" title="${v}">Open ↗</a>` : "–"}</td>`;
-    if (c === "Robustness score (/100)") return `<td>${scoreChip(v)}</td>`;
-    if (c === "Company") return `<td><b>${v}</b></td>`;
-    return `<td class="${v == null ? "muted" : ""}">${v == null ? "–" : typeof v === "number" ? +v.toFixed(2) : v}</td>`;
-  }).join("")}</tr>`).join("");
-}
 
 /* ---------- responsive section navigation ---------- */
 const menu = $("menu");
@@ -628,10 +785,12 @@ function markSection() {
 }
 window.addEventListener("scroll", markSection, { passive: true });
 window.addEventListener("resize", markSection);
-$("watchReplay").addEventListener("click", () => {
+function playFlight() {
   const play = $("rpPlay");
   if (!play.disabled && !play.classList.contains("playing")) play.click();
-});
+}
+$("watchReplay").addEventListener("click", playFlight);
+$("resultReplay").addEventListener("click", playFlight);
 markSection();
 // Wait for the replay and the analysis panels to register their listeners.
 document.addEventListener("DOMContentLoaded", init, { once: true });

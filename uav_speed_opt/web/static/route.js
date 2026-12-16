@@ -4,30 +4,39 @@
   const id = name => document.getElementById(name);
   const panel = id("routeStudy");
   panel.innerHTML = `
-    <div class="study-heading">
-      <div>
-        <h3>Speed by leg</h3>
-        <p class="study-note">Start with a round trip and an empty return. Enter a negative headwind for a tailwind.</p>
+    <div class="study-stage">
+      <div class="study-visual route-preview">
+        <div class="route-caption">
+          <div><span id="routeKind"></span><strong id="routeLength"></strong></div>
+          <span id="routeCount"></span>
+        </div>
+        <div class="route-diagram" id="routeDiagram" aria-hidden="true"></div>
+        <div class="route-foot"><span id="routeFocus"></span><span>Not to scale</span></div>
       </div>
-      <button class="reset" id="routeReset" type="button">Restore round trip</button>
+      <form id="routeForm" class="study-console">
+        <div class="study-heading">
+          <h3>Speed by leg</h3>
+          <button class="reset" id="routeReset" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.5 9a8.5 8.5 0 1 1-.3 5"/></svg>Restore round trip
+          </button>
+        </div>
+        <p class="study-note">The return leg starts empty. Use a negative headwind for a tailwind.</p>
+        <div id="routeLegs"></div>
+        <div class="study-actions route-actions">
+          <button type="button" id="routeAdd" class="reset">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M7.5 12h9M12 7.5v9"/></svg>
+            Add leg
+          </button>
+          <label class="study-field route-method">Solver
+            <select id="routeMethod">
+              <option value="slsqp">SLSQP</option>
+              <option value="nsga2">NSGA-II</option>
+            </select>
+          </label>
+          <button type="submit" id="routeRun" class="btn primary small" disabled>Optimise route</button>
+        </div>
+      </form>
     </div>
-    <form id="routeForm">
-      <div id="routeLegs"></div>
-      <div class="study-actions route-actions">
-        <button type="button" id="routeAdd" class="reset">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M7.5 12h9M12 7.5v9"/></svg>
-          Add leg
-        </button>
-        <span id="routeLength" class="study-note"></span>
-        <label class="study-field route-method">Solver
-          <select id="routeMethod">
-            <option value="slsqp">SLSQP</option>
-            <option value="nsga2">NSGA-II</option>
-          </select>
-        </label>
-        <button type="submit" id="routeRun" class="btn primary small" disabled>Optimise route</button>
-      </div>
-    </form>
     <p class="study-status" id="routeStatus" role="status" hidden></p>
     <p class="study-error" id="routeError" role="alert" hidden></p>
     <div id="routeResults" hidden></div>`;
@@ -69,6 +78,45 @@
     });
   }
 
+  // The editor has distances but no coordinates. The schematic shows the
+  // sequence of legs, including the return to base on the default round trip.
+  const diagram = id("routeDiagram");
+  let focused = 0;
+  function drawRoute() {
+    const count = rows.childElementCount;
+    const loop = count === 2 && (!custom || rows.firstElementChild.querySelector("input").valueAsNumber === rows.lastElementChild.querySelector("input").valueAsNumber);
+    const layout = loop ? "loop" : String(count);
+    id("routeKind").textContent = !custom ? "Round trip" : "Route distance";
+    id("routeCount").textContent = count + (count === 1 ? " leg" : " legs");
+    if (layout !== diagram.dataset.layout) {
+      diagram.dataset.layout = layout;
+      const points = loop ? [[13, 79], [87, 23], [13, 79]] :
+        Array.from({ length: count + 1 }, (_, i) => [9 + 82 * i / count, 52 + 29 * Math.cos(i * Math.PI)]);
+      const paths = points.slice(1).map(([x,y],i) => {
+        const [a,b] = points[i], m = (a + x) / 2;
+        const controls = loop ? (i === 0 ? "20 7 56 0" : "83 94 44 103") : [m,b,m,y].join(" ");
+        return `<path d="M${a} ${b} C${controls} ${x} ${y}" pathLength="100" vector-effect="non-scaling-stroke"/>`;
+      });
+      const markers = points.slice(0,loop ? 2 : points.length).map(([x,y],i) =>
+        `<span style="left:${x}%;top:${y}%">${i || '<svg viewBox="0 0 24 24"><path d="M4 10 12 3l8 7v10h-6v-6h-4v6H4Z"/></svg>'}</span>`);
+      diagram.innerHTML = `
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">
+          <g class="path-shadow">${paths.join("")}</g>
+          <g class="route-segments">${paths.join("")}</g>
+        </svg>
+        ${markers.join("")}`;
+    }
+    focused = Math.min(focused,count - 1);
+    const input = rows.children[focused].querySelector('[name="distance"]');
+    id("routeFocus").textContent = "Leg " + (focused + 1) + (input.validity.valid ? " · " + input.valueAsNumber + " km" : "");
+    diagram.querySelectorAll(".route-segments path").forEach((path, i) => path.classList.toggle("active", i === focused));
+  }
+  rows.addEventListener("focusin", event => {
+    focused = [...rows.children].indexOf(event.target.closest(".route-leg"));
+    if (focused < 0) focused = 0;
+    drawRoute();
+  });
+
   function clearRoute() {
     version++;
     window.cancelStudy("routeStudy");
@@ -79,11 +127,13 @@
     const distances = [...rows.querySelectorAll('[name="distance"]')];
     const km = distances.reduce((sum, input) => sum + input.valueAsNumber, 0);
     id("routeLength").textContent = distances.every(input => input.validity.valid)
-      ? `${+km.toFixed(3)} km total` : "";
+      ? `${+km.toFixed(3)} km` : "–";
+    drawRoute();
   }
 
   function roundTrip() {
     custom = false;
+    focused = 0;
     rows.replaceChildren();
     // A single leg is limited to 100 km, while the planner permits 200 km.
     const n = Math.ceil(params.distance / 100), distance = params.distance / n;
@@ -194,6 +244,8 @@
         <div class="front-scale"><span>${fmt(max, 2)} kJ</span><span>${fmt(min, 2)} kJ</span></div>
         <div class="front-plot">
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="routeFill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".32"/><stop offset="1" stop-color="var(--blue)" stop-opacity=".01"/></linearGradient></defs>
+            <polygon points="0,100 ${T.map((_, i) => x(i) + "," + y(i)).join(" ")} 100,100" fill="url(#routeFill)"/>
             <polyline points="${T.map((_, i) => x(i) + "," + y(i)).join(" ")}" fill="none" stroke="var(--blue)" stroke-width="2" vector-effect="non-scaling-stroke"/>
           </svg>
           ${T.map((_, i) => `<i style="left:${x(i)}%;top:${y(i)}%"></i>`).join("")}

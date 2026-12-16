@@ -29,6 +29,17 @@
 
   const tabs = [...document.querySelectorAll(".study-tabs button")];
   const risk = $("reliabilityStudy"), status = $("riskStatus"), speed = $("riskSpeed");
+  const outcome = $("riskR").parentElement;
+  outcome.classList.add("risk-outcome");
+  outcome.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 56 56" aria-hidden="true">
+    <circle cx="28" cy="28" r="24"/>
+    <circle class="risk-arc" cx="28" cy="28" r="24" pathLength="100" stroke-dasharray="100"/>
+    <g transform="rotate(90 28 28) translate(16 16)" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+      <path d="M12 2 20 5v6c0 5-3 8-8 11-5-3-8-6-8-11V5z"/>
+      <path class="risk-met" d="m8.5 12 2.3 2.3 4.8-5"/>
+      <path class="risk-below" d="M12 7v5m0 4v.1"/>
+    </g>
+  </svg>`);
   let result, params;
   function selectPanel(panelId) {
     for (const tab of tabs) {
@@ -72,7 +83,7 @@
       : "Higher speed increases the failure rate of all six subsystems.";
     $("studyContext").textContent = [
       SHORT[state.cat], fmt(params.distance) + " km", params.altitude.toLocaleString() + " m altitude",
-      params.temp + " °C", percent(params.soh) + " battery health"
+      params.temp + " °C", percent(params.soh) + " battery health"
     ].join(" · ");
     $("riskModel").value = params.rel_model;
     $("relExplanation").textContent = description;
@@ -101,7 +112,7 @@
     const custom = event.target.value === "custom";
     speed.disabled = $("customRisk").hidden = !custom;
     speed.value = result?.ok ? result.v_star : params.vmax;
-    clearRisk();
+    clearRisk(custom ? "Choose a speed and check reliability to see the breakdown." : "");
     if (custom) {
       speed.focus();
       speed.select();
@@ -137,6 +148,9 @@
     $("riskR").textContent = percent(data.R, 3);
     $("riskTarget").textContent = percent(params.rmin, 3);
     $("riskR").className = data.R >= params.rmin ? "good" : "bad";
+    outcome.querySelector("svg").classList.toggle("good", data.R >= params.rmin);
+    outcome.querySelector("svg").classList.toggle("bad", data.R < params.rmin);
+    outcome.querySelector(".risk-arc").setAttribute("stroke-dashoffset", 100 * (1 - data.R));
     status.textContent = (data.R >= params.rmin ? "Meets" : "Below") + " the reliability target." +
       (speed.disabled ? "" : " This check excludes the battery limit.");
     const peak = Math.max(...data.subsystems.map(part => part.p_fail));

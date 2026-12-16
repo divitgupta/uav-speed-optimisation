@@ -253,6 +253,13 @@
     selected = index;
     formula.hidden = index < 0;
     topics.forEach((topic, i) => { id(topic.dataset.formula).hidden = i !== index; });
+    if (index >= 0) {
+      formula.dataset.topic = topics[index].dataset.formula;
+      if (detailVisible) {
+        reveal(formula, 10, 35, 310);
+        reveal(topics[index].querySelector("p"), 5, 0, 260);
+      }
+    }
     showDetail();
   }
   topics.forEach(topic => topic.addEventListener("toggle", () => {
@@ -297,11 +304,12 @@
       entries.forEach(entry => {
         if (!entry.isIntersecting) return;
         observer.unobserve(entry.target);
-        const group = entry.target.querySelectorAll(":scope > .summary-stat, :scope > .rp-panel");
+        const group = entry.target.matches(".rp-panels, .two, .benchmark, .model-tour, .facts")
+          ? [...entry.target.children] : [];
         if (group.length) group.forEach((el, i) => reveal(el, 22, i * 65, 640));
         else reveal(entry.target, 22, 0, 590);
       });
     }, { threshold: .06 });
-    document.querySelectorAll(".summary, .section-head, .rp-panels, .two, .benchmark, .analysis").forEach(el => observer.observe(el));
+    document.querySelectorAll(".section-head, .rp-panels, .two, .benchmark, .analysis, .model-tour, .facts").forEach(el => observer.observe(el));
   }
 })();
