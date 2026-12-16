@@ -33,6 +33,7 @@ All new inputs default to the Phase-2 setting, so the Phase-2 results are unchan
 
 - **Operating conditions.** Site altitude and air temperature set the air density (ISA pressure, ideal gas law). Multirotors have fixed-pitch rotors, so in thin air the rotor spins faster to make the same thrust; hover power then grows as 1/sqrt(density), about +20 % at 3000 m. Cold weather and battery ageing (state of health) reduce the usable battery energy. The temperature curve is an assumption to be replaced by the pack's datasheet.
 - **Subsystem reliability.** The failure rate is split over six subsystems using the shares in Petritoli et al. (2018), Table 2. In the `subsystem` model only the power plant and airframe (42 % of failures) carry the speed-stress term; `uniform` is the Phase-2 model.
+- **Payload is counted once.** Where a company publishes both a mass and a max payload, the mass is its loaded take-off weight (e.g. FlyCart 30: 95 kg including 30 kg). So each category's median mass is split into an empty drone plus the typical load it already carries (Delivery: 37.25 kg + 16 kg). The planner's payload slider starts at that load and stops at the largest published payload; the battery is still sized at the loaded weight. At the defaults every category gives exactly the Phase-2 result.
 - **Per-leg speeds.** A route has legs with their own length, wind and payload (heavy out, light back). SLSQP and NSGA-II optimise one speed per leg and agree with each other and with a two-leg grid search. The result is compared with the best single constant speed and with 10 m/s.
 - **Uncertainty.** Monte Carlo over wind (2 m/s), take-off mass (5 %), battery energy (5 %) and failure rate (x/÷ 2). It reports the spread of V*, percentiles of energy, time and reliability, the probability of mission success at every speed, and a robust speed that meets the success target.
 
@@ -42,7 +43,7 @@ All new inputs default to the Phase-2 setting, so the Phase-2 results are unchan
 |---|---|---|
 | `GET /api/health` | | status |
 | `GET /api/categories` | | benchmark medians and companies per category |
-| `POST /api/optimize` | mass, vmax, endurance, payload, distance, headwind, rmin, w, lam0, k, altitude, temp, soh, rel_model, algo | V*, E, T, R, curves, Pareto front, comparison with 10 m/s |
+| `POST /api/optimize` | mass (empty drone), vmax, endurance, payload, load_ref, payload_max, distance, headwind, rmin, w, lam0, k, altitude, temp, soh, rel_model, algo | V*, E, T, R, curves, Pareto front, comparison with 10 m/s (and whether 10 m/s would complete) |
 | `POST /api/compare` | same as optimize | V* from all three optimisers |
 | `POST /api/route` | drone and mission fields + `legs: [{distance, headwind, payload}]`, method (`slsqp`/`nsga2`) | speed, energy and time per leg; best constant speed; 10 m/s |
 | `POST /api/uncertainty` | mission fields + headwind_sd, mass_sd, battery_sd, lam0_factor, samples, success_target | V* spread, success probability vs speed, robust speed |

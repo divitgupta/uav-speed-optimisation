@@ -138,7 +138,12 @@ async function init() {
       button.className = "chip";
       button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${SHORT[k]}</span>`;
       button.dataset.cat = k;
-      button.onclick = () => selectCat(k);
+      // An example's mission (distance, wind, target) belongs to its own category, so it is
+      // not carried over to another category. Values the user set by hand are kept.
+      button.onclick = () => {
+        if (state.example) resetInputs();
+        selectCat(k);
+      };
       $("cats").appendChild(button);
       $("bmCategory").add(new Option(CATS[k].title, k));
     });
@@ -149,9 +154,15 @@ async function init() {
   }
 }
 function loadDrone(k) {
-  const defaults = CATS[k].defaults;
+  const { defaults, load } = CATS[k];
   sliders.mass.input.max = Math.max(120, Math.ceil(defaults.mass * 1.5));
   Object.entries(defaults).forEach(([name, value]) => setSlider(name, value));
+  // The benchmark mass already includes a typical load: the mass slider is the empty drone,
+  // the payload slider starts at that load and stops at the largest published payload.
+  state.p.load_ref = load.typical_kg;
+  state.p.payload_max = load.max_kg;
+  sliders.payload.input.max = load.max_kg ?? 20;
+  setSlider("payload", load.typical_kg);
 }
 function selectCat(k) {
   state.cat = k;
@@ -337,7 +348,12 @@ function render(d) {
     $("mSLabel").textContent = energyLabel;
     setReading("mS", energyText, sameMeasure && animate);
     $("mS").classList.toggle("good", saved != null && !extra);
-    if (saved != null) {
+    const failsOn = d.baseline?.fails_on;
+    if (saved != null && failsOn) {
+      const why = { battery: "the battery runs out", reliability: "it misses the reliability target",
+        headwind: "it can't beat the headwind" }[failsOn];
+      $("mSsub").textContent = `At 10 m/s the mission fails: ${why}`;
+    } else if (saved != null) {
       const time = d.baseline.time_saved;
       $("mSsub").textContent = time == null ? "Compared with 10 m/s" :
         `${percent(Math.abs(time))} ${time < 0 ? "more" : "less"} time vs 10 m/s`;

@@ -50,4 +50,29 @@ def category_uav(rows: list[dict], lam0: float = 0.01, k: float = 2.0, eta: floa
     rob = _med(rows, "Robustness score (/100)", 50.0)
     uav = UAV(mass_kg=m, v_max=vmax, battery_kJ=budget_from_endurance(m, endu, eta),
               lam0=lam0 * (1.5 - rob / 100), k=k)
-    return uav, dict(n_companies=len(rows), n_multirotor=len(mr), mass_kg=m, v_max=vmax, endurance_min=endu, robustness=rob)
+    load, max_payload = typical_load(mr)
+    load = min(load, 0.8 * m)   # never leave less than 20% of the mass as the empty drone
+    return uav, dict(n_companies=len(rows), n_multirotor=len(mr), mass_kg=m, v_max=vmax, endurance_min=endu, robustness=rob,
+                     typical_load_kg=load, empty_mass_kg=m - load, max_payload_kg=max_payload)
+
+
+def typical_load(multirotors: list[dict]) -> tuple[float, float | None]:
+    """Split the representative take-off mass into empty drone + the load it already includes.
+
+    When a company publishes both a mass and a max payload, the mass is its maximum (loaded)
+    take-off weight, e.g. DJI FlyCart 30: 95 kg MTOW including its 30 kg payload. Rows that
+    publish a mass but no payload give the drone's own weight. The representative mass is the
+    median of these masses, so it already carries a typical load: the median payload of the
+    loaded rows. Adding the payload slider on top of it would count that load twice.
+
+    Returns (typical load included in the median mass, largest payload the slider may set).
+    The limit is the largest published payload of the loaded rows; with none, the median
+    published payload of the category's multirotors; with none of those, None (no limit known).
+    """
+    num = lambda v: isinstance(v, (int, float))
+    loaded = [r["Max payload (kg)"] for r in multirotors
+              if num(r.get("MTOW / TOW (kg)")) and num(r.get("Max payload (kg)"))]
+    if loaded:
+        return median(loaded), max(loaded)
+    published = [r["Max payload (kg)"] for r in multirotors if num(r.get("Max payload (kg)"))]
+    return 0.0, (median(published) if published else None)

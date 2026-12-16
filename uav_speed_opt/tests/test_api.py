@@ -82,3 +82,52 @@ def test_reliability_breakdown(client):
     d = client.post("/api/reliability", json={**BASE, "rel_model": "subsystem"}).get_json()
     assert len(d["subsystems"]) == 6 and 0.99 < d["R"] < 1
     assert d["subsystems"][0]["speed_sensitive"] and not d["subsystems"][1]["speed_sensitive"]
+
+
+# ---------- payload is not counted twice; 10 m/s comparison says when it fails ----------
+import csv  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+PHASE2 = {r["category"]: r for r in csv.DictReader(open(Path(__file__).parents[1] / "results" / "category_results.csv"))}
+
+
+def planner_defaults(cat):
+    """What the web page sends for a category before the user touches anything."""
+    d = cat["defaults"]
+    return dict(mass=d["mass"], vmax=d["vmax"], endurance=d["endurance"], lam0=d["lam0"],
+                payload=cat["load"]["typical_kg"], load_ref=cat["load"]["typical_kg"],
+                payload_max=cat["load"]["max_kg"], distance=5, headwind=0, rmin=0.995, w=0.5, k=2)
+
+
+def test_category_defaults_reproduce_phase2(client):
+    cats = client.get("/api/categories").get_json()
+    for key, cat in cats.items():
+        ref = PHASE2[cat["title"]]
+        d = client.post("/api/optimize", json=planner_defaults(cat)).get_json()
+        assert d["total_mass"] == pytest.approx(float(ref["mass_kg"]), abs=0.01), key
+        assert d["battery_rated_kJ"] == pytest.approx(float(ref["battery_kJ"]), abs=0.1), key
+        assert d["v_star"] == pytest.approx(float(ref["V_star"]), abs=0.05), key
+        assert d["E"] == pytest.approx(float(ref["E_star_kJ"]), abs=0.1), key
+
+
+def test_loaded_categories_split_into_empty_drone_and_load(client):
+    cats = client.get("/api/categories").get_json()
+    fc = cats["Delivery"]
+    assert fc["load"]["typical_kg"] == pytest.approx(16)       # median of 2 kg (M2) and 30 kg (FlyCart 30)
+    assert fc["defaults"]["mass"] == pytest.approx(37.25)       # 53.25 kg take-off minus that load
+    assert cats["SAR"]["load"]["typical_kg"] == 0               # SAR masses are the drones' own weight
+
+
+def test_payload_above_published_maximum_is_rejected(client):
+    r = client.post("/api/optimize", json={**BASE, "payload": 12, "payload_max": 10})
+    assert r.status_code == 400 and "maximum" in r.get_json()["error"]
+
+
+def test_baseline_reports_when_10ms_fails(client):
+    ok = client.post("/api/optimize", json=BASE).get_json()["baseline"]
+    assert ok["completes"] and ok["fails_on"] is None
+    # "Heavy cargo into wind": the optimal speed delivers, 10 m/s runs out of battery
+    cargo = dict(mass=37.25, load_ref=16, vmax=21.1, endurance=18, lam0=0.0143, rmin=0.995, w=0.5,
+                 payload=15, payload_max=30, distance=6, headwind=6)
+    d = client.post("/api/optimize", json=cargo).get_json()
+    assert d["ok"] and d["baseline"]["fails_on"] == "battery" and not d["baseline"]["completes"]
