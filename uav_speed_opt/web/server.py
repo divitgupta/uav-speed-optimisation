@@ -14,7 +14,7 @@ from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from uav_opt.benchmark import CATEGORIES, category_uav, load_rows  # noqa: E402
+from uav_opt.benchmark import CARGO_CATEGORIES, CATEGORIES, category_uav, load_rows  # noqa: E402
 from uav_opt.model import (REL_MODELS, UAV, Mission, budget_from_endurance, energy_kj, evaluate,  # noqa: E402
                            subsystem_breakdown, usable_battery_kj)
 from uav_opt.optimize import grid_search, nsga2, weighted_sum_scipy  # noqa: E402
@@ -65,6 +65,7 @@ PARAMS = {
     "distance": (5, 0.05, 200), "headwind": (0, -30, 30), "rmin": (0.995, 0.5, 0.99999),
     "lam0": (0.01, 0, 1), "k": (2, 0, 20), "w": (0.5, 0, 1),
     "altitude": (0, 0, 6000), "temp": (15, -30, 50), "soh": (1, 0.3, 1),
+    "load_ref": (0, 0, 100),
 }
 
 
@@ -100,10 +101,22 @@ def body() -> dict:
     return p
 
 
+def check_payload(params: dict, payload: float, where: str = "") -> None:
+    """Reject a payload above the drone's published maximum 'payload_max' (no limit if absent)."""
+    if params.get("payload_max") is None:
+        return
+    cap = num(params, "payload_max", None, 0, 100, required=True)
+    if payload > cap + 1e-9:
+        raise BadInput(f"{where}'payload' exceeds this drone's published maximum of {cap:g} kg")
+
+
 def build(params: dict) -> tuple[UAV, Mission]:
+    """'mass' is the drone without cargo. The battery is sized from the published flight time at the
+    mass that flight time refers to: that drone plus its typical cargo 'load_ref' (0 if none)."""
     f = lambda k: num(params, k)
     mass = f("mass")
-    uav = UAV(mass_kg=mass, v_max=f("vmax"), battery_kJ=budget_from_endurance(mass, f("endurance")),
+    check_payload(params, f("payload"))
+    uav = UAV(mass_kg=mass, v_max=f("vmax"), battery_kJ=budget_from_endurance(mass + f("load_ref"), f("endurance")),
               lam0=f("lam0"), k=f("k"), battery_health=f("soh"),
               rel_model=choice(params, "rel_model", REL_MODELS, "uniform")).with_payload(f("payload"))
     mission = Mission(distance_km=f("distance"), headwind_ms=f("headwind"), r_min=f("rmin"),
@@ -138,12 +151,15 @@ def index():
 def categories():
     out = {}
     for key, title in CATEGORIES.items():
-        uav, meta = category_uav(ROWS[key])
+        uav, meta = category_uav(ROWS[key], cargo=key in CARGO_CATEGORIES)
         comps = [{c: r.get(c) for c in SHOW_COLS} for r in ROWS[key]]
         for c, r in zip(comps, ROWS[key]):
             c["Source link"] = r.get("Source link")
-        out[key] = dict(title=title, defaults=dict(mass=round(uav.mass_kg, 2), vmax=round(uav.v_max, 1),
+        # The drone sliders start at the drone without cargo; the payload slider starts at the cargo
+        # the benchmark mass already includes, so the defaults give the same mission as Phase 2.
+        out[key] = dict(title=title, defaults=dict(mass=round(meta["empty_mass_kg"], 2), vmax=round(uav.v_max, 1),
                                                    endurance=meta["endurance_min"], lam0=round(uav.lam0, 4)),
+                        load=dict(typical_kg=round(meta["typical_load_kg"], 2), max_kg=meta["max_payload_kg"]),
                         meta=meta, companies=comps)
     return jsonify(clean(out))
 
@@ -180,9 +196,20 @@ def optimize():
         out["nsga_points"] = dict(T=en["T_min"], E=en["E_kJ"])
     base = 10.0 if 10.0 <= uav.v_max else None
     if base:
-        e10 = float(energy_kj(base, uav, mission)); t10 = mission.distance_km * 1000 / max(base - mission.headwind_ms, 1e-9) / 60
+        e10 = float(energy_kj(base, uav, mission))
+        t10 = mission.distance_km * 1000 / (base - mission.headwind_ms) / 60 if base > mission.headwind_ms else None
+        b = evaluate(np.array([base]), uav, mission)
+        if not np.isfinite(b["T_min"][0]):
+            reason = "headwind"
+        elif b["E_kJ"][0] > out["battery_kJ"]:
+            reason = "battery"
+        elif b["R"][0] < mission.r_min:
+            reason = "reliability"
+        else:
+            reason = None
         out["baseline"] = dict(V=base, E=e10, T=t10, energy_saved=1 - pt["E_kJ"][0] / e10 if math.isfinite(e10) else None,
-                               time_saved=1 - pt["T_min"][0] / t10 if base > mission.headwind_ms else None)
+                               time_saved=1 - pt["T_min"][0] / t10 if base > mission.headwind_ms else None,
+                               completes=reason is None, fails_on=reason)
     return jsonify(clean(out))
 
 
@@ -211,8 +238,10 @@ def route():
     for i, leg in enumerate(legs_in, 1):
         if not isinstance(leg, dict):
             raise BadInput(f"leg {i} must be an object")
+        payload = num(leg, "payload", 0, 0, 100)
+        check_payload(p, payload, f"leg {i}: ")
         legs.append(Leg(distance_km=num(leg, "distance", None, 0.05, 100, required=True),
-                        headwind_ms=num(leg, "headwind", 0, -30, 30), payload_kg=num(leg, "payload", 0, 0, 100)))
+                        headwind_ms=num(leg, "headwind", 0, -30, 30), payload_kg=payload))
     method = choice(p, "method", ROUTE_METHODS, "slsqp")
     return jsonify(clean(route_report(uav, legs, mission, num(p, "w"), method)))
 

@@ -21,7 +21,7 @@ NSGA-II), using inputs from a benchmark of 50 commercial drones in six applicati
 ```bash
 cd uav_speed_opt
 pip install -r requirements.txt pytest
-python -m pytest -q tests        # model verification (19 tests)
+python -m pytest -q tests        # model, API and extension tests (67 tests)
 python run_phase2.py             # regenerate results/ figures and CSVs
 python -m web.server             # web app at http://localhost:8080
 ```

@@ -149,11 +149,23 @@ async function init() {
   }
 }
 function loadDrone(k) {
-  const defaults = CATS[k].defaults;
+  const { defaults, load } = CATS[k];
   sliders.mass.input.max = Math.max(120, Math.ceil(defaults.mass * 1.5));
   Object.entries(defaults).forEach(([name, value]) => setSlider(name, value));
+  // In cargo categories the benchmark mass already includes a typical cargo: the mass slider is
+  // the drone without it and the payload slider starts at that cargo. Elsewhere the payload is
+  // extra weight on top of the drone and its sensors, starting at 0. The slider stops at the
+  // published payload limit.
+  state.p.load_ref = load.typical_kg;
+  state.p.payload_max = load.max_kg;
+  sliders.payload.input.max = load.max_kg ?? 20;
+  setSlider("payload", load.typical_kg);
 }
 function selectCat(k) {
+  // An example's mission (distance, wind, target) belongs to its own category, so it is not
+  // carried over to another category. Values the user set by hand are kept, except the
+  // payload, which restarts at the new drone's typical cargo (see loadDrone).
+  if (state.example) resetInputs();
   state.cat = k;
   setPressed(document.querySelectorAll(".chip"), document.querySelector(`[data-cat="${k}"]`));
   loadDrone(k);
@@ -286,6 +298,10 @@ async function run() {
   }
 }
 
+// Why the fixed 10 m/s comparison flight would not complete (baseline.fails_on from the API).
+const FAILS_AT_10 = { battery: "the battery runs out", reliability: "it misses the reliability target",
+  headwind: "it can't beat the headwind" };
+
 function render(d) {
   $("infeasible").hidden = d.ok;
   $("recommendation").hidden = $("metrics").hidden = $("resultReplay").hidden = !d.ok;
@@ -337,7 +353,10 @@ function render(d) {
     $("mSLabel").textContent = energyLabel;
     setReading("mS", energyText, sameMeasure && animate);
     $("mS").classList.toggle("good", saved != null && !extra);
-    if (saved != null) {
+    const failsOn = d.baseline?.fails_on;
+    if (failsOn) {
+      $("mSsub").textContent = `At 10 m/s the mission fails: ${FAILS_AT_10[failsOn]}`;
+    } else if (saved != null) {
       const time = d.baseline.time_saved;
       $("mSsub").textContent = time == null ? "Compared with 10 m/s" :
         `${percent(Math.abs(time))} ${time < 0 ? "more" : "less"} time vs 10 m/s`;
