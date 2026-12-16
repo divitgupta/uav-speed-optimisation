@@ -184,16 +184,17 @@
     shots[2].querySelector("a").innerHTML = 'Compare flights <span aria-hidden="true">›</span>';
     const speed = data.v_star.toFixed(1);
     const saved = baseline?.energy_saved;
+    const fails = baseline?.fails_on ? ` At 10 m/s the mission fails: ${FAILS_AT_10[baseline.fails_on]}.` : "";
     if (saved != null && Math.abs(saved) >= .005) {
       write("energy", Math.round(Math.abs(saved) * 100) + "%", saved > 0 ? "less energy." : "more energy.",
-        `At ${speed} m/s, this ${distance} km flight uses ${data.E.toFixed(1)} kJ, compared with ${baseline.E.toFixed(1)} kJ at 10 m/s.`);
+        `At ${speed} m/s, this ${distance} km flight uses ${data.E.toFixed(1)} kJ, compared with ${baseline.E.toFixed(1)} kJ at 10 m/s.${fails}`);
     } else {
       write("energy", data.E.toFixed(1) + " kJ", "for the flight.", `${title}. This mission uses ${data.energy_pct.toFixed(1)}% of the available battery at ${speed} m/s.`);
     }
     const minutes = baseline?.T - data.T;
     if (baseline?.time_saved != null && Math.abs(minutes) >= .05) {
       write("time", Math.abs(minutes).toFixed(1) + " min", minutes > 0 ? "sooner." : "later.",
-        `The ${distance} km flight takes ${data.T.toFixed(1)} minutes at ${speed} m/s, compared with ${baseline.T.toFixed(1)} minutes at 10 m/s.`);
+        `The ${distance} km flight takes ${data.T.toFixed(1)} minutes at ${speed} m/s, compared with ${baseline.T.toFixed(1)} minutes at 10 m/s.${fails}`);
     } else {
       write("time", data.T.toFixed(1) + " min", "in the air.", `${title}. Estimated mission reliability is ${(100 * data.R).toFixed(2)}% at ${speed} m/s.`);
     }

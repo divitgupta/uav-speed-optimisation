@@ -1,6 +1,10 @@
 """API tests for the Flask web app (no browser needed)."""
+import csv
+from pathlib import Path
+
 import pytest
 
+from uav_opt.benchmark import CARGO_CATEGORIES
 from web.server import app
 
 BASE = dict(mass=3.1, vmax=20.1, endurance=42, payload=0, distance=5, headwind=0, rmin=0.995, w=0.5)
@@ -85,9 +89,6 @@ def test_reliability_breakdown(client):
 
 
 # ---------- payload is not counted twice; 10 m/s comparison says when it fails ----------
-import csv  # noqa: E402
-from pathlib import Path  # noqa: E402
-
 PHASE2 = {r["category"]: r for r in csv.DictReader(open(Path(__file__).parents[1] / "results" / "category_results.csv"))}
 
 
@@ -116,11 +117,36 @@ def test_loaded_categories_split_into_empty_drone_and_load(client):
     assert fc["load"]["typical_kg"] == pytest.approx(16)       # median of 2 kg (M2) and 30 kg (FlyCart 30)
     assert fc["defaults"]["mass"] == pytest.approx(37.25)       # 53.25 kg take-off minus that load
     assert cats["SAR"]["load"]["typical_kg"] == 0               # SAR masses are the drones' own weight
+    agri = cats["Agricultural"]
+    assert agri["load"]["typical_kg"] == pytest.approx(30)       # median of 40, 10 and 30 kg spray tanks
+    assert agri["defaults"]["mass"] == pytest.approx(37)        # 67 kg take-off minus that tank
+
+
+def test_sensor_categories_keep_their_payload_on_the_drone(client):
+    """Cameras and sensors never leave the drone, so only cargo categories are split. The drone
+    slider then starts at the Phase-2 mass and examples with no payload fly the Phase-2 drone."""
+    cats = client.get("/api/categories").get_json()
+    for key, cat in cats.items():
+        if key in CARGO_CATEGORIES:
+            continue
+        assert cat["load"]["typical_kg"] == 0, key
+        assert cat["defaults"]["mass"] == pytest.approx(float(PHASE2[cat["title"]]["mass_kg"]), abs=0.01), key
+    # Acecore publishes 11.95 kg with a 5 kg sensor payload: that stays part of the drone
+    assert cats["Inspection"]["defaults"]["mass"] == pytest.approx(11.95)
+    assert cats["Inspection"]["load"]["max_kg"] == pytest.approx(6)  # median of 6, 5 and 8.7 kg
 
 
 def test_payload_above_published_maximum_is_rejected(client):
     r = client.post("/api/optimize", json={**BASE, "payload": 12, "payload_max": 10})
     assert r.status_code == 400 and "maximum" in r.get_json()["error"]
+
+
+def test_route_leg_payload_above_published_maximum_is_rejected(client):
+    legs = [{"distance": 2, "payload": 8}, {"distance": 2, "payload": 12}]
+    r = client.post("/api/route", json={**BASE, "payload_max": 10, "legs": legs})
+    assert r.status_code == 400 and r.get_json()["error"].startswith("leg 2: ")
+    ok = client.post("/api/route", json={**BASE, "payload_max": 10, "legs": legs[:1]})
+    assert ok.status_code == 200
 
 
 def test_baseline_reports_when_10ms_fails(client):
@@ -131,3 +157,8 @@ def test_baseline_reports_when_10ms_fails(client):
                  payload=15, payload_max=30, distance=6, headwind=6)
     d = client.post("/api/optimize", json=cargo).get_json()
     assert d["ok"] and d["baseline"]["fails_on"] == "battery" and not d["baseline"]["completes"]
+    # A 12 m/s headwind over 2 km: the optimal speed still makes progress, 10 m/s cannot
+    wind = client.post("/api/optimize", json={**BASE, "headwind": 12, "distance": 2}).get_json()
+    assert wind["ok"] and wind["baseline"]["fails_on"] == "headwind" and not wind["baseline"]["completes"]
+    assert wind["baseline"]["E"] is None and wind["baseline"]["T"] is None
+    assert wind["baseline"]["energy_saved"] is None and wind["baseline"]["time_saved"] is None

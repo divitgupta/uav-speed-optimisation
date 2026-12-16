@@ -12,7 +12,7 @@ uav_opt/benchmark.py    loads category medians from data/UAV_Industry_Benchmark_
 run_phase2.py         all experiments -> results/*.csv and results/fig*.png
 web/                  Website: Flask API (web/server.py) + custom HTML/CSS/JS front end (web/static)
 app.py                earlier Streamlit prototype (kept for reference)
-tests/                verification against the Phase-1 curve, the extensions and the web API (59 tests)
+tests/                verification against the Phase-1 curve, the extensions and the web API (67 tests)
 ```
 
 ## Run
@@ -33,7 +33,7 @@ All new inputs default to the Phase-2 setting, so the Phase-2 results are unchan
 
 - **Operating conditions.** Site altitude and air temperature set the air density (ISA pressure, ideal gas law). Multirotors have fixed-pitch rotors, so in thin air the rotor spins faster to make the same thrust; hover power then grows as 1/sqrt(density), about +20 % at 3000 m. Cold weather and battery ageing (state of health) reduce the usable battery energy. The temperature curve is an assumption to be replaced by the pack's datasheet.
 - **Subsystem reliability.** The failure rate is split over six subsystems using the shares in Petritoli et al. (2018), Table 2. In the `subsystem` model only the power plant and airframe (42 % of failures) carry the speed-stress term; `uniform` is the Phase-2 model.
-- **Payload is counted once.** Where a company publishes both a mass and a max payload, the mass is its loaded take-off weight (e.g. FlyCart 30: 95 kg including 30 kg). So each category's median mass is split into an empty drone plus the typical load it already carries (Delivery: 37.25 kg + 16 kg). The planner's payload slider starts at that load and stops at the largest published payload; the battery is still sized at the loaded weight. At the defaults every category gives exactly the Phase-2 result.
+- **Payload is counted once.** Where a company publishes both a mass and a max payload, the mass is its loaded take-off weight (e.g. FlyCart 30: 95 kg including 30 kg). In the cargo categories (Delivery, SAR, Agricultural) the median mass is therefore split into the drone without cargo plus the typical cargo it already carries (Delivery: 37.25 kg + 16 kg; Agricultural: 37 kg + 30 kg), and the payload slider starts at that cargo and stops at the largest published payload. In Surveillance, Mapping and Inspection the payload is the camera or sensor package, which stays on the drone, so it remains part of the drone's mass and the slider adds extra weight from 0. The battery is always sized at the weight the published flight time refers to. At the defaults every category gives exactly the Phase-2 result.
 - **Per-leg speeds.** A route has legs with their own length, wind and payload (heavy out, light back). SLSQP and NSGA-II optimise one speed per leg and agree with each other and with a two-leg grid search. The result is compared with the best single constant speed and with 10 m/s.
 - **Uncertainty.** Monte Carlo over wind (2 m/s), take-off mass (5 %), battery energy (5 %) and failure rate (x/÷ 2). It reports the spread of V*, percentiles of energy, time and reliability, the probability of mission success at every speed, and a robust speed that meets the success target.
 
