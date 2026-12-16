@@ -1,6 +1,5 @@
 const ORDER = ["Delivery", "SAR", "Agricultural", "Surveillance", "Mapping", "Inspection"];
 const SHORT = { Delivery: "Delivery", SAR: "Disaster & SAR", Agricultural: "Agriculture", Surveillance: "Surveillance", Mapping: "Mapping", Inspection: "Inspection" };
-const C = { cyan: "#38E1FF", blue: "#5B8CFF", violet: "#8B7CFF", coral: "#FF6B7A", amber: "#FFB547", green: "#34E3A1", muted: "#93A1BA", grid: "rgba(140,170,230,0.09)", band: "rgba(139,124,255,0.12)" };
 const ICONS = {
   Delivery: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>',
   SAR: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M5.6 5.6l3.6 3.6M14.8 14.8l3.6 3.6M18.4 5.6l-3.6 3.6M9.2 14.8l-3.6 3.6"/>',
@@ -11,48 +10,167 @@ const ICONS = {
 };
 function fill(input) { const lo = +input.min || 0, hi = +input.max || 100; input.style.setProperty("--p", `${hi > lo ? (100 * (+input.value - lo)) / (hi - lo) : 0}%`); }
 window.fillRange = fill;
-const state = { cat: "SAR", algo: "grid", example: null, p: { payload: 0, distance: 5, headwind: 0, rmin: 0.995, w: 0.5, k: 2 } };
-let CATS = {}, timer = null, ctrl = null;
+const missionDefaults = { payload: 0, distance: 5, headwind: 0, rmin: 0.995, w: 0.5, k: 2, altitude: 0, temp: 15, soh: 1 };
+const state = { cat: "SAR", algo: "grid", example: null, p: { ...missionDefaults, rel_model: "uniform" } };
+let CATS, timer, ctrl, comparison;
 const $ = (id) => document.getElementById(id);
 const fmt = (x, dp = 1) => (x == null || Number.isNaN(x) ? "–" : Number(x).toFixed(dp));
+const percent = (value, digits = 0) => `${fmt(value * 100, digits)}%`;
+const windLabel = v => v ? `${fmt(Math.abs(v))} m/s ${v < 0 ? "tailwind" : "headwind"}` : "Calm air";
+
+/* Keep the actual text and live region at the new value. Only the decorative
+   reading interpolates, starting from the last visible digit on rapid edits. */
+const setReading = (() => {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const active = new Map();
+  const enabled = () => !reduced.matches && document.documentElement.dataset.motion !== "off";
+  let frame;
+
+  function tick(now) {
+    for (const [node, item] of active) {
+      const progress = Math.min(1, Math.max(0, (now - item.start) / 360));
+      if (progress === 1) {
+        item.value.classList.remove("visually-hidden");
+        item.visual.remove();
+        active.delete(node);
+      } else {
+        const n = item.to + (item.from - item.to) * (1 - progress) ** 3;
+        item.visual.dataset.reading = fmt(n, item.digits) + item.unit;
+      }
+    }
+    frame = active.size ? requestAnimationFrame(tick) : null;
+  }
+  function finishIfNeeded() {
+    if (enabled() || !active.size) return;
+    cancelAnimationFrame(frame);
+    tick(Infinity);
+  }
+  reduced.addEventListener("change", finishIfNeeded);
+  window.addEventListener("motionchange", finishIfNeeded);
+
+  return (id, text, animate = true) => {
+    const node = $(id);
+    if (node.textContent === text && animate) return;
+    const previous = active.get(node)?.visual.dataset.reading ?? node.textContent;
+    active.delete(node);
+    const from = parseFloat(previous);
+    const match = text.match(/^(\d+(?:\.(\d+))?)(.*)$/);
+    if (!animate || !enabled() || !Number.isFinite(from) || !match || from === +match[1]) {
+      node.textContent = text;
+      return;
+    }
+    const value = document.createElement("span"), visual = document.createElement("span");
+    value.className = "visually-hidden";
+    value.textContent = text;
+    visual.className = "reading-tween";
+    visual.setAttribute("aria-hidden", "true");
+    visual.dataset.reading = previous;
+    node.replaceChildren(value, visual);
+    active.set(node, { value, visual, from, to: +match[1], digits: match[2]?.length || 0,
+      unit: match[3], start: performance.now() });
+    if (!frame) frame = requestAnimationFrame(tick);
+  };
+})();
+
+function publishMission(data) {
+  window.dispatchEvent(new CustomEvent("missionchange", {
+    detail: { data, distance: state.p.distance, category: SHORT[state.cat] }
+  }));
+}
+
+function setModelStatus(status, text) {
+  $("modelState").className = `live ${status}`;
+  $("modelState").textContent = text;
+}
+async function request(url, params, signal) {
+  const response = await fetch(url, params ? {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(params), signal
+  } : {});
+  if (!response.ok) {
+    const info = await response.json().catch(() => null);
+    throw new Error(info?.error || `Couldn’t reach the model (HTTP ${response.status}).`);
+  }
+  return response.json();
+}
 
 /* ---------- sliders ---------- */
 const sliders = {};
 document.querySelectorAll(".slider").forEach((el) => {
-  const key = el.dataset.key, dp = +(el.dataset.dp ?? (String(el.dataset.step).split(".")[1] || "").length);
-  el.innerHTML = `<div class="top"><span>${el.dataset.label}</span><output></output></div>
-    <input type="range" min="${el.dataset.min}" max="${el.dataset.max}" step="${el.dataset.step}">`;
+  const { key, min, max, step, label, unit } = el.dataset;
+  const dp = +(el.dataset.dp ?? (step.split(".")[1] || "").length);
+  el.innerHTML = `<div class="top"><label for="input-${key}">${label}</label><output for="input-${key}"></output></div>
+    <input id="input-${key}" type="range" min="${min}" max="${max}" step="${step}">`;
   const input = el.querySelector("input"), out = el.querySelector("output");
-  const show = () => { out.textContent = `${(+input.value).toFixed(dp)} ${el.dataset.unit}`.trim(); fill(input); };
+  const show = () => {
+    const value = +input.value;
+    if (key === "rmin") out.textContent = percent(value, 2);
+    else if (key === "soh") out.textContent = percent(value);
+    else if (key === "headwind") out.textContent = windLabel(value);
+    else if (key === "w") out.textContent = `${percent(value)} energy · ${percent(1 - value)} time`;
+    else out.textContent = `${fmt(value, dp)} ${unit}`.trim();
+    input.setAttribute("aria-valuetext", out.textContent);
+    fill(input);
+  };
   input.addEventListener("input", () => { state.p[key] = +input.value; show(); clearExample(); schedule(); });
   sliders[key] = { set(v) { input.value = v; state.p[key] = +input.value; show(); }, input };
 });
 function setSlider(key, v) { sliders[key].set(v); }
+$("relModel").onchange = () => {
+  state.p.rel_model = $("relModel").value;
+  clearExample();
+  schedule(0);
+};
+function setPressed(buttons, active) {
+  buttons.forEach((b) => b.setAttribute("aria-pressed", b === active));
+}
 
 /* ---------- categories ---------- */
 async function init() {
-  CATS = await (await fetch("/api/categories")).json();
-  const box = $("cats");
-  ORDER.forEach((k) => {
-    const b = document.createElement("button");
-    b.className = "chip"; b.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[k]}</svg><span>${SHORT[k]}</span>`; b.dataset.cat = k;
-    b.onclick = () => selectCat(k);
-    box.appendChild(b);
-  });
-  ["payload", "distance", "headwind", "rmin", "w", "k"].forEach((k) => setSlider(k, state.p[k]));
-  selectCat(state.cat);
+  $("requestError").hidden = true;
+  setModelStatus("", "Connecting");
+  $("reset").disabled = true;
+  try {
+    const [health, categories] = await Promise.all([request("/api/health"), request("/api/categories")]);
+    if (health.status !== "ok") throw new Error("The flight model is unavailable.");
+    CATS = categories;
+    ORDER.forEach((k) => {
+      const button = document.createElement("button");
+      button.className = "chip";
+      button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${SHORT[k]}</span>`;
+      button.dataset.cat = k;
+      button.onclick = () => selectCat(k);
+      $("cats").appendChild(button);
+      $("bmCategory").add(new Option(CATS[k].title, k));
+    });
+    $("reset").disabled = false;
+    resetMission();
+  } catch (error) {
+    showError(error);
+  }
+}
+function loadDrone(k) {
+  const defaults = CATS[k].defaults;
+  sliders.mass.input.max = Math.max(120, Math.ceil(defaults.mass * 1.5));
+  Object.entries(defaults).forEach(([name, value]) => setSlider(name, value));
 }
 function selectCat(k) {
   state.cat = k;
-  document.querySelectorAll(".chip").forEach((c) => c.classList.toggle("on", c.dataset.cat === k));
-  const d = CATS[k].defaults;
-  sliders.mass.input.max = Math.max(120, Math.ceil(d.mass * 1.5));
-  $("hvCat").textContent = `${SHORT[k]} · benchmark median drone`;
-  setSlider("mass", d.mass); setSlider("vmax", d.vmax); setSlider("endurance", d.endurance); setSlider("lam0", d.lam0);
+  setPressed(document.querySelectorAll(".chip"), document.querySelector(`[data-cat="${k}"]`));
+  loadDrone(k);
   renderBenchmark(k);
   renderExamples(k);
   schedule(0);
 }
+function resetInputs() {
+  Object.entries(missionDefaults).forEach(([k, v]) => setSlider(k, v));
+  state.p.rel_model = $("relModel").value = "uniform";
+}
+function resetMission() {
+  resetInputs();
+  selectCat(state.cat);
+}
+$("reset").onclick = resetMission;
+$("bmCategory").onchange = (event) => renderBenchmark(event.target.value);
 
 /* ---------- example missions (3 per category; drone values stay at the benchmark defaults) ---------- */
 const EXAMPLES = {
@@ -88,187 +206,413 @@ const EXAMPLES = {
   ],
 };
 function renderExamples(k) {
-  const box = $("examples");
-  box.innerHTML = "";
-  EXAMPLES[k].forEach((ex) => {
-    const b = document.createElement("button");
-    b.className = "ex";
-    b.innerHTML = `${ex.name}<span>${ex.p.distance} km${ex.p.payload ? ` · ${ex.p.payload} kg` : ""}</span>`;
-    b.onclick = () => applyExample(k, ex, b);
-    box.appendChild(b);
-  });
+  const select = $("examples");
+  select.replaceChildren(new Option("Example missions", ""));
+  EXAMPLES[k].forEach((ex, i) => select.add(new Option(`${ex.name} · ${ex.p.distance} km`, i)));
   clearExample();
 }
-function applyExample(k, ex, btn) {
-  const d = CATS[k].defaults;
-  setSlider("mass", d.mass); setSlider("vmax", d.vmax); setSlider("endurance", d.endurance); setSlider("lam0", d.lam0); setSlider("k", 2);
+$("examples").onchange = (event) => {
+  const index = event.target.value;
+  if (!index) return resetMission();
+  const ex = EXAMPLES[state.cat][index];
+  loadDrone(state.cat);
+  resetInputs();
   Object.entries(ex.p).forEach(([key, v]) => setSlider(key, v));
   state.example = ex;
-  document.querySelectorAll(".ex").forEach((x) => x.classList.toggle("on", x === btn));
-  $("exNote").textContent = ex.note; $("exNote").hidden = false;
+  $("exNote").textContent = ex.note;
+  $("exNote").hidden = false;
   schedule(0);
-}
+};
 function clearExample() {
   state.example = null;
-  document.querySelectorAll(".ex.on").forEach((x) => x.classList.remove("on"));
+  $("examples").value = "";
   $("exNote").hidden = true;
 }
-$("reset").onclick = () => { ["payload", "distance", "headwind", "rmin", "w", "k"].forEach((k) => setSlider(k, { payload: 0, distance: 5, headwind: 0, rmin: 0.995, w: 0.5, k: 2 }[k])); selectCat(state.cat); };
-document.querySelectorAll("#algos button").forEach((b) => (b.onclick = () => {
-  state.algo = b.dataset.algo;
-  document.querySelectorAll("#algos button").forEach((x) => x.classList.toggle("on", x === b));
-  schedule(0);
-}));
+const algorithms = document.querySelectorAll("#algos button");
+algorithms.forEach((button) => {
+  button.onclick = () => {
+    state.algo = button.dataset.algo;
+    setPressed(algorithms, button);
+    schedule(0);
+  };
+});
 
 /* ---------- optimise ---------- */
-function schedule(ms = 120) { clearTimeout(timer); timer = setTimeout(run, ms); }
+function schedule(ms = 120) {
+  if (!CATS) return;
+  clearTimeout(timer);
+  ctrl?.abort();
+  window.dispatchEvent(new CustomEvent("plannerchange", { detail: { params: { ...state.p } } }));
+  $("requestError").hidden = true;
+  $("results").setAttribute("aria-busy", "true");
+  $("compare").disabled = true;
+  if (comparison) {
+    comparison.abort();
+    comparison = null;
+    comparisonNotice("Mission changed. Run the comparison again to update the results.");
+  }
+  timer = setTimeout(run, ms);
+}
+function showError(error) {
+  console.error(error);
+  lastCharts = null;
+  publishMission(null);
+  setModelStatus("offline", "Unavailable");
+  $("requestMessage").textContent = error.message || "Couldn’t update the model.";
+  $("requestError").hidden = false;
+  $("results").setAttribute("aria-busy", "false");
+  $("results").hidden = true;
+  ["hvV", "hvE", "hvT", "hvR"].forEach((id) => setReading(id, "–"));
+  $("chP").hidden = $("watchReplay").hidden = true;
+  $("quickSpeed").textContent = "Model unavailable";
+  if (CATS) window.updateReplay?.({ ok: false });
+  $("rpNone").hidden = true;
+  $("rpHeadline").textContent = "Replay is unavailable until the model reconnects.";
+}
+$("retry").onclick = () => CATS ? schedule(0) : init();
 async function run() {
-  if (ctrl) ctrl.abort();
   ctrl = new AbortController();
+  const { signal } = ctrl;
   try {
-    const r = await fetch("/api/optimize", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...state.p, algo: state.algo }), signal: ctrl.signal });
-    render(await r.json());
-  } catch (e) { if (e.name !== "AbortError") console.error(e); }
+    const data = await request("/api/optimize", { ...state.p, algo: state.algo }, signal);
+    if (signal.aborted) return;
+    $("results").hidden = $("chP").hidden = false;
+    render(data);
+    $("compare").disabled = false;
+    setModelStatus("online", "Model live");
+    $("results").setAttribute("aria-busy", "false");
+  } catch (error) {
+    if (error.name !== "AbortError") showError(error);
+  }
 }
 
 function render(d) {
-  $("infeasible").hidden = d.ok; $("resultHero").style.opacity = d.ok ? 1 : 0.35;
-  $("algoTag").textContent = `${d.algo} · ${fmt(d.runtime_ms, d.runtime_ms < 10 ? 2 : 0)} ms · ${d.evaluations} evals`;
-  const vmax = state.p.vmax;
-  $("sbMax").textContent = `${fmt(vmax)} m/s (Vmax)`;
-  if (d.ok) {
-    $("vStar").textContent = fmt(d.v_star);
-    $("vStarKmh").textContent = `${fmt(d.v_star * 3.6, 0)} km/h · trade-off zone ${fmt(d.v_energy)}–${fmt(d.v_time)} m/s`;
-    const pct = (v) => `${(100 * v) / vmax}%`;
-    Object.assign($("sbBand").style, { left: pct(d.feasible_min), width: `${(100 * (d.feasible_max - d.feasible_min)) / vmax}%` });
-    Object.assign($("sbPareto").style, { left: pct(d.v_energy), width: `max(4px, ${(100 * (d.v_time - d.v_energy)) / vmax}%)` });
-    $("sbStar").style.left = pct(d.v_star);
-    $("mE").textContent = `${fmt(d.E, d.E < 100 ? 1 : 0)} kJ`;
-    $("mEbar").style.width = `${Math.min(100, d.energy_pct)}%`;
-    $("mEsub").textContent = `${fmt(d.energy_pct, 0)}% of usable battery (${fmt(d.battery_kJ, 0)} kJ)`;
-    $("mT").textContent = `${fmt(d.T, 1)} min`;
-    $("mTsub").textContent = `${fmt(state.p.distance, 1)} km at ${fmt(d.v_star - state.p.headwind)} m/s ground speed`;
-    $("mR").textContent = fmt(d.R, 4);
-    $("mRsub").innerHTML = `target ≥ ${fmt(state.p.rmin, 4)} <span class="good">✓</span>`;
-    if (d.baseline && d.baseline.energy_saved != null) {
-      $("mS").textContent = `${fmt(100 * d.baseline.energy_saved, 0)}%`;
-      $("mSsub").textContent = d.baseline.time_saved != null ? `and ${fmt(100 * d.baseline.time_saved, 0)}% faster than a fixed 10 m/s` : "vs a fixed 10 m/s";
-    } else { $("mS").textContent = "–"; $("mSsub").textContent = "10 m/s is above Vmax or into the headwind"; }
-  } else {
-    ["vStar", "mE", "mT", "mR", "mS"].forEach((id) => ($(id).textContent = "–"));
-    ["mEsub", "mTsub", "mRsub", "mSsub"].forEach((id) => ($(id).textContent = ""));
-    $("vStarKmh").textContent = "no speed satisfies the constraints";
+  $("infeasible").hidden = d.ok;
+  $("recommendation").hidden = $("metrics").hidden = $("resultReplay").hidden = !d.ok;
+  $("watchReplay").hidden = !d.ok;
+  $("algoTag").textContent = `${d.algo} · ${fmt(d.runtime_ms, d.runtime_ms < 10 ? 2 : 0)} ms · ${d.evaluations} evaluations`;
+  const { vmax, distance, headwind, rmin } = state.p;
+  const blocked = headwind >= vmax;
+  $("analysis").hidden = blocked;
+  if (!d.ok) {
+    $("limitReason").textContent = blocked
+      ? `The ${fmt(headwind)} m/s headwind leaves no forward speed. Reduce the headwind or choose a faster drone.`
+      : "The battery or reliability limit is too restrictive. Try reducing the distance, payload or headwind.";
   }
-  $("hvV").textContent = d.ok ? fmt(d.v_star) : "–";
-  $("hvE").textContent = d.ok && d.baseline && d.baseline.energy_saved != null ? `${fmt(100 * d.baseline.energy_saved, 0)}%` : "–";
-  $("hvR").textContent = d.ok ? fmt(d.R, 4) : "–";
-  $("hvCat").textContent = `${SHORT[state.cat]} · ${fmt(state.p.distance)} km${state.p.headwind ? ` · ${fmt(state.p.headwind)} m/s wind` : ""}`;
-  drawCurves(d); drawPareto(d);
-  if (window.updateReplay) window.updateReplay(d);
+  $("hvCat").textContent = `${SHORT[state.cat]} · ${fmt(distance)} km${headwind ? ` · ${windLabel(headwind)}` : ""}`;
+  $("airDensity").textContent = fmt(d.air_density, 3) + " kg/m³";
+  $("batteryBudget").textContent = `${fmt(d.battery_kJ)} / ${fmt(d.battery_rated_kJ)} kJ`;
+  $("totalMass").textContent = fmt(d.total_mass, 2) + " kg";
+  $("quickSpeed").textContent = d.ok ? `Optimal · ${fmt(d.v_star)} m/s` : "No feasible speed";
+  setReading("hvV", d.ok ? fmt(d.v_star) : "–");
+  setReading("hvT", d.ok ? fmt(d.T) : "–");
+  setReading("hvR", d.ok ? percent(d.R, 2) : "–");
+  const saved = d.baseline?.energy_saved;
+  const extra = saved < 0;
+  const energyLabel = extra ? "Extra energy" : "Energy saved";
+  const energyText = saved == null ? "–" : percent(Math.abs(saved));
+  const sameMeasure = $("hvELabel").textContent === energyLabel;
+  setReading("hvE", energyText, sameMeasure);
+  $("hvELabel").textContent = energyLabel;
+  if (d.ok) {
+    const animate = !!lastCharts?.data.ok;
+    setReading("vStar", fmt(d.v_star), animate);
+    setReading("vStarKmh", `${fmt(d.v_star * 3.6)} km/h`, animate);
+    $("sbMax").textContent = `${fmt(vmax)} m/s`;
+    const position = (v) => `${(100 * v) / vmax}%`;
+    Object.assign($("sbBand").style, { left: position(d.feasible_min), width: position(d.feasible_max - d.feasible_min) });
+    Object.assign($("sbPareto").style, { left: position(d.v_energy), width: position(d.v_time - d.v_energy) });
+    $("sbStar").style.left = position(d.v_star);
+    const zone = d.v_energy === d.v_time ? fmt(d.v_energy) : `${fmt(d.v_energy)}–${fmt(d.v_time)}`;
+    $("zoneRange").textContent = `${zone} m/s`;
+    $("speedbar").title = `Feasible ${fmt(d.feasible_min)}–${fmt(d.feasible_max)} m/s · Trade-off ${zone} m/s`;
+    $("speedbar").setAttribute("aria-label", $("speedbar").title);
+    setReading("mE", `${fmt(d.E, d.E < 100 ? 1 : 0)} kJ`, animate);
+    $("mEbar").style.width = `${Math.min(100, d.energy_pct)}%`;
+    $("mEsub").textContent = `${fmt(d.energy_pct, 0)}% of ${fmt(d.battery_kJ, 0)} kJ available`;
+    setReading("mT", `${fmt(d.T)} min`, animate);
+    $("mTsub").textContent = `${fmt(d.v_star - headwind)} m/s over ground`;
+    setReading("mR", percent(d.R, 2), animate);
+    $("mRsub").textContent = `Target ≥ ${percent(rmin, 2)}`;
+    $("mSLabel").textContent = energyLabel;
+    setReading("mS", energyText, sameMeasure && animate);
+    $("mS").classList.toggle("good", saved != null && !extra);
+    if (saved != null) {
+      const time = d.baseline.time_saved;
+      $("mSsub").textContent = time == null ? "Compared with 10 m/s" :
+        `${percent(Math.abs(time))} ${time < 0 ? "more" : "less"} time vs 10 m/s`;
+    } else {
+      $("mSsub").textContent = "No comparison possible at 10 m/s";
+    }
+  }
+  lastCharts = { data: d, rmin };
+  chartRevision++;
+  redrawCharts();
+  publishMission(d);
+  window.updateReplay?.(d);
 }
 
 /* ---------- charts ---------- */
-const base = (title, ytitle) => ({
-  title: { text: title, font: { size: 13, color: "#EAF0FA", family: "Space Grotesk, Inter, sans-serif" }, x: 0.03, y: 0.96 },
-  paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: C.muted, size: 11, family: "Inter, -apple-system, sans-serif" }, transition: { duration: 250, easing: "cubic-in-out" },
-  margin: { l: 48, r: 12, t: 34, b: 38 }, showlegend: false, hovermode: "x unified",
-  hoverlabel: { bgcolor: "#0B1222", bordercolor: "#38E1FF", font: { color: "#EAF0FA", family: "JetBrains Mono, monospace" } },
-  xaxis: { title: { text: "Airspeed V (m/s)", font: { size: 11 } }, gridcolor: C.grid, zeroline: false, linecolor: C.grid },
-  yaxis: { title: { text: ytitle, font: { size: 11 } }, gridcolor: C.grid, zeroline: false, linecolor: C.grid },
-});
-const cfg = { displayModeBar: false, responsive: true };
-
-function drawCurves(d) {
-  const { V, E, T, R, feasible } = d.curves;
-  const shapes = [];
-  if (d.ok) {
-    shapes.push({ type: "rect", xref: "x", yref: "paper", x0: d.feasible_min, x1: d.feasible_max, y0: 0, y1: 1, fillcolor: C.band, line: { width: 0 }, layer: "below" });
-    shapes.push({ type: "line", xref: "x", yref: "paper", x0: d.v_star, x1: d.v_star, y0: 0, y1: 1, line: { color: C.amber, width: 2, dash: "dot" } });
+function chartPalette() {
+  return document.documentElement.dataset.theme === "dark" ? {
+    blue: "#53acff", green: "#4bd68b", violet: "#b592ff", orange: "#ffab40", coral: "#ff737d",
+    text: "#f5f5f7", muted: "#b5b5bf", panel: "#1c1c1e", grid: "#39393f", band: "rgba(64,156,255,.12)",
+    feasible: "#8f96a2", tooltip: "#3a3a40", tooltipLine: "#56565e"
+  } : {
+    blue: "#0071e3", green: "#15804b", violet: "#7850cd", orange: "#e87700", coral: "#c53d46",
+    text: "#1d1d1f", muted: "#66666c", panel: "#ffffff", grid: "#e7e8ed", band: "rgba(0,113,227,.065)",
+    feasible: "#949ca7", tooltip: "#1d1d1f", tooltipLine: "#1d1d1f"
+  };
+}
+let C = chartPalette(), lastCharts = null, chartRevision = 0;
+// Load the local, scatter-capable Plotly build once. A hidden plot only
+// needs the most recent result and palette when it comes back into view.
+const chartGroups = [
+  { node: $("analysis"), draw: ({ data, rmin }) => drawCurves(data, rmin) },
+  { node: $("chP"), draw: ({ data }) => drawPareto(data) }
+];
+let loadingCharts = false;
+function drawVisibleCharts() {
+  if (!lastCharts || loadingCharts) return;
+  const pending = chartGroups.filter(group => group.near && group.dirty && !group.node.hidden);
+  if (!pending.length) return;
+  if (!window.Plotly) {
+    loadingCharts = true;
+    const script = document.createElement("script");
+    script.src = "/static/vendor/plotly.min.js?v=4.1.1-basic";
+    script.onload = () => {
+      loadingCharts = false;
+      drawVisibleCharts();
+    };
+    script.onerror = () => {
+      loadingCharts = false;
+      document.querySelectorAll(".chart").forEach(node => {
+        node.textContent = "Couldn’t load charts. Reload the page to try again.";
+      });
+    };
+    document.head.appendChild(script);
+    return;
   }
-  const finite = (a) => a.filter((x) => x != null);
-  const eStar = d.ok ? d.E : Math.min(...finite(E));
-  const L1 = base("Energy E(V)", "kJ"); L1.shapes = [...shapes, { type: "line", xref: "paper", x0: 0, x1: 1, y0: d.battery_kJ, y1: d.battery_kJ, line: { color: C.coral, width: 1, dash: "dash" } }];
-  L1.yaxis.range = [0, Math.min(Math.max(...finite(E)), eStar * 3.5)];
-  Plotly.react("chE", [{ x: V, y: E, mode: "lines", line: { color: C.blue, width: 3, shape: "spline" }, fill: "tozeroy", fillcolor: "rgba(91,140,255,0.10)", hovertemplate: "%{y:.1f} kJ<extra></extra>" }], L1, cfg);
-  const L2 = base("Delivery time T(V)", "min"); L2.shapes = shapes;
-  L2.yaxis.range = [0, Math.min(Math.max(...finite(T)), (d.ok ? d.T : 10) * 6)];
-  Plotly.react("chT", [{ x: V, y: T, mode: "lines", line: { color: C.cyan, width: 3, shape: "spline" }, fill: "tozeroy", fillcolor: "rgba(56,225,255,0.08)", hovertemplate: "%{y:.1f} min<extra></extra>" }], L2, cfg);
-  const L3 = base("Reliability R(V)", "R"); L3.shapes = [...shapes, { type: "line", xref: "paper", x0: 0, x1: 1, y0: state.p.rmin, y1: state.p.rmin, line: { color: C.coral, width: 1, dash: "dash" } }];
-  L3.yaxis.range = [Math.max(0.95, Math.min(...finite(R)), state.p.rmin - 0.01), 1]; L3.yaxis.tickformat = ".3f";
-  Plotly.react("chR", [{ x: V, y: R, mode: "lines", line: { color: C.violet, width: 3, shape: "spline" }, hovertemplate: "%{y:.4f}<extra></extra>" }], L3, cfg);
+  for (const group of pending) {
+    group.dirty = false;
+    group.draw(lastCharts);
+  }
+}
+if ("IntersectionObserver" in window) {
+  const observeCharts = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      chartGroups.find(group => group.node === entry.target).near = entry.isIntersecting;
+    }
+    drawVisibleCharts();
+  }, { rootMargin: "420px 0px" });
+  chartGroups.forEach(({ node }) => observeCharts.observe(node));
+} else {
+  chartGroups.forEach(group => { group.near = true; });
+}
+function redrawCharts() {
+  chartGroups.forEach(group => { group.dirty = true; });
+  drawVisibleCharts();
+}
+window.addEventListener("themechange", () => {
+  C = chartPalette();
+  redrawCharts();
+});
+const chartConfig = { displayModeBar: false, responsive: true };
+const chartFont = '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif';
+function chartLayout(title) {
+  const axis = { zeroline: false, nticks: 5, ticklabelstandoff: 3, automargin: true, color: C.muted };
+  return {
+    uirevision: chartRevision, // Keep zoom and legend visibility when only the palette changes.
+    title: { text: title, x: 0.04, xanchor: "left", y: 0.96, yanchor: "top",
+      font: { size: 15, weight: 600, color: C.text } },
+    paper_bgcolor: "transparent", plot_bgcolor: "transparent",
+    font: { color: C.muted, size: 11, family: chartFont },
+    margin: { l: 44, r: 12, t: 48, b: 46 }, showlegend: false,
+    hovermode: "closest", dragmode: matchMedia("(pointer: coarse)").matches ? false : "zoom",
+    hoverlabel: { bgcolor: C.tooltip, bordercolor: C.tooltipLine, font: { color: "white", family: chartFont, size: 12 } },
+    xaxis: { ...axis, showgrid: false, showline: true, linecolor: C.grid,
+      title: { text: "Airspeed (m/s)", font: { size: 11 }, standoff: 7 } },
+    yaxis: { ...axis, gridcolor: C.grid },
+  };
+}
+
+function emptyChart(id, title, message) {
+  const layout = chartLayout(title);
+  layout.xaxis.visible = layout.yaxis.visible = false;
+  layout.annotations = [{ text: message, x: 0.5, y: 0.5, xref: "paper", yref: "paper", showarrow: false, font: { size: 13 } }];
+  Plotly.react(id, [], layout, chartConfig);
+}
+
+function recommendation(x, y, hovertemplate) {
+  return { x: [x], y: [y], name: "Recommended", mode: "markers", hovertemplate,
+    marker: { size: 11, color: C.orange, line: { color: C.panel, width: 2 } } };
+}
+
+function drawCurves(d, rmin) {
+  const { V, E, T, R } = d.curves;
+  const speeds = [0, V[V.length - 1] * 1.05]; // Room for the marker even at peak speed.
+  function curve(id, title, values, color, chosen, format, limit, range) {
+    const layout = chartLayout(title);
+    layout.xaxis.range = speeds;
+    layout.yaxis.range = range;
+    layout.shapes = [];
+    if (id === "chR") layout.yaxis.tickformat = ".1%";
+    if (limit != null) {
+      layout.shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, y0: limit, y1: limit,
+        line: { color: C.coral, width: 1.5, dash: "dash" } });
+    }
+    const hover = `<b>${format}</b><br>%{x:.2f} m/s<extra></extra>`;
+    const traces = [{ x: V, y: values, mode: "lines", line: { color, width: 2.5 }, hovertemplate: hover }];
+    if (d.ok) {
+      layout.shapes.push(
+        { type: "rect", yref: "paper", x0: d.feasible_min, x1: d.feasible_max, y0: 0, y1: 1,
+          fillcolor: C.band, line: { width: 0 }, layer: "below" },
+        { type: "line", yref: "paper", x0: d.v_star, x1: d.v_star, y0: 0, y1: 1,
+          line: { color: C.orange, width: 1.5, dash: "dot" }, layer: "below" }
+      );
+      traces.push(recommendation(d.v_star, chosen, hover));
+    }
+    Plotly.react(id, traces, layout, chartConfig);
+  }
+
+  const energy = E.filter(Number.isFinite), time = T.filter(Number.isFinite);
+  if (!time.length) {
+    ["Energy (kJ)", "Delivery time (min)", "Reliability"].forEach((title, i) =>
+      emptyChart(["chE", "chT", "chR"][i], title, "Headwind prevents flight"));
+    return;
+  }
+  // Ignore the asymptote near zero ground speed so normal flight stays readable.
+  const eMax = Math.min(Math.max(...energy) * 1.05, (d.ok ? d.E : Math.min(...energy)) * 3.5);
+  const tMax = Math.min(Math.max(...time) * 1.05, (d.ok ? d.T : Math.min(...time)) * 5);
+  const rMin = Math.max(0, Math.min(rmin, Math.max(...R)) - 0.003);
+  curve("chE", "Energy (kJ)", E, C.blue, d.E, "%{y:,.1f} kJ", d.battery_kJ, [0, eMax]);
+  curve("chT", "Delivery time (min)", T, C.green, d.T, "%{y:.2f} min", null, [0, tMax]);
+  curve("chR", "Reliability", R, C.violet, d.R, "%{y:.3%}", rmin, [rMin, 1.0003]);
 }
 
 function drawPareto(d) {
+  const title = "Energy vs delivery time";
+  if (!d.ok) return emptyChart("chP", title, "No feasible speeds for this mission");
   const { E, T, feasible } = d.curves;
-  const fx = [], fy = [];
-  T.forEach((t, i) => { if (feasible[i]) { fx.push(t); fy.push(E[i]); } });
-  const traces = [{ x: fx, y: fy, mode: "lines", name: "feasible speeds", line: { color: C.muted, width: 1.5 }, hovertemplate: "%{x:.2f} min · %{y:.1f} kJ<extra></extra>" }];
-  if (d.ok) {
-    traces.push({ x: d.pareto.T, y: d.pareto.E, mode: "lines", name: "Pareto front", line: { color: C.green, width: 5 }, hovertemplate: "%{x:.2f} min · %{y:.1f} kJ<extra>Pareto</extra>" });
-    if (d.nsga_points) traces.push({ x: d.nsga_points.T, y: d.nsga_points.E, mode: "markers", name: "NSGA-II solutions", marker: { color: "rgba(0,0,0,0)", size: 8, line: { color: C.coral, width: 1.5 } } });
-    traces.push({ x: [d.T], y: [d.E], mode: "markers", name: "chosen V*", marker: { symbol: "star", size: 20, color: C.amber, line: { color: "#04070F", width: 1 } } });
+  const times = [], energies = [];
+  T.forEach((t, i) => { if (feasible[i]) { times.push(t); energies.push(E[i]); } });
+  const hover = "<b>%{y:,.2f} kJ</b><br>%{x:.2f} min<extra></extra>";
+  const traces = [
+    { x: times, y: energies, mode: "lines", name: "Feasible speeds", line: { color: C.feasible, width: 2 }, hovertemplate: hover },
+    { x: d.pareto.T, y: d.pareto.E, mode: "lines", name: "Pareto front", line: { color: C.blue, width: 4 }, hovertemplate: hover },
+  ];
+  if (d.nsga_points) {
+    traces.push({ x: d.nsga_points.T, y: d.nsga_points.E, mode: "markers", name: "NSGA-II",
+      marker: { color: C.panel, size: 6, line: { color: C.violet, width: 1.5 } }, hovertemplate: hover });
   }
-  const L = base("Energy vs delivery time", "Energy (kJ)");
-  L.xaxis.title.text = "Delivery time (min)"; L.showlegend = true; L.hovermode = "closest";
-  L.legend = { orientation: "h", y: -0.2, font: { color: "#C9D3E3" } }; L.margin.b = 70;
-  if (d.ok) { const pe = d.pareto.E, pt = d.pareto.T;
-    const xs = [...pt, d.T], ys = [...pe, d.E];
-    const xr = [Math.min(...xs), Math.max(...xs)], yr = [Math.min(...ys), Math.max(...ys)];
-    const padx = Math.max((xr[1] - xr[0]) * 2, 0.6), pady = Math.max((yr[1] - yr[0]) * 2, yr[0] * 0.08);
-    L.xaxis.range = [xr[0] - padx * 0.4, xr[1] + padx]; L.yaxis.range = [yr[0] - pady * 0.3, yr[1] + pady];
-  }
-  Plotly.react("chP", traces, L, cfg);
+  traces.push(recommendation(d.T, d.E, hover));
+  const layout = chartLayout(title);
+  layout.xaxis.title.text = "Delivery time (min)";
+  layout.yaxis.title = { text: "Energy (kJ)", font: { size: 12 }, standoff: 8 };
+  layout.showlegend = true;
+  layout.legend = { orientation: "h", x: 0.5, xanchor: "center", y: -0.23, yanchor: "top", font: { size: 12 } };
+  layout.margin = { l: 65, r: 18, t: 50, b: 90 };
+  // Focus on the Pareto front while retaining context for a single optimal speed.
+  const xs = [...d.pareto.T, d.T], ys = [...d.pareto.E, d.E];
+  const dx = Math.max(Math.max(...xs) - Math.min(...xs), d.T * 0.08);
+  const dy = Math.max(Math.max(...ys) - Math.min(...ys), d.E * 0.015);
+  layout.xaxis.range = [Math.min(...xs) - dx * 0.25, Math.max(...xs) + dx];
+  layout.yaxis.range = [Math.min(...ys) - dy * 0.25, Math.max(...ys) + dy];
+  Plotly.react("chP", traces, layout, chartConfig);
 }
 
 /* ---------- compare ---------- */
+function comparisonNotice(text) {
+  $("cmp").querySelector("tbody").innerHTML = `<tr><td colspan="5" class="muted">${text}</td></tr>`;
+}
 $("compare").onclick = async () => {
-  const tb = $("cmp").querySelector("tbody");
-  tb.innerHTML = `<tr><td colspan="5" class="muted">Running grid search, SciPy and NSGA-II…</td></tr>`;
-  const rows = await (await fetch("/api/compare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state.p) })).json();
-  tb.innerHTML = rows.map((r) => `<tr><td>${r.method}</td><td><b>${fmt(r.v_star, 2)}</b></td><td>${fmt(r.v_energy, 2)}</td>
-    <td>${(r.evaluations ?? 0).toLocaleString()}</td><td>${fmt(r.runtime_ms, r.runtime_ms < 10 ? 2 : 0)} ms</td></tr>`).join("");
+  comparison = new AbortController();
+  const { signal } = comparison;
+  $("compare").disabled = true;
+  comparisonNotice("Running grid search, SciPy and NSGA-II…");
+  try {
+    const rows = await request("/api/compare", state.p, signal);
+    if (signal.aborted) return;
+    const names = { "Weighted sum (SciPy)": "SciPy", "NSGA-II (pymoo)": "NSGA-II" };
+    $("cmp").querySelector("tbody").innerHTML = rows.map((r) =>
+      `<tr><td title="${r.method}">${names[r.method] || r.method}</td><td><b>${fmt(r.v_star, 2)}</b></td><td>${fmt(r.v_energy, 2)}</td>
+      <td>${(r.evaluations ?? 0).toLocaleString()}</td><td>${fmt(r.runtime_ms, r.runtime_ms < 10 ? 2 : 0)} ms</td></tr>`).join("");
+  } catch (error) {
+    if (!signal.aborted) comparisonNotice("Couldn’t complete the comparison. Please try again.");
+  } finally {
+    if (!signal.aborted) $("compare").disabled = false;
+  }
 };
 
 /* ---------- benchmark ---------- */
 function scoreChip(s) {
   if (s == null) return "–";
-  const col = s >= 60 ? C.green : s >= 30 ? C.amber : C.coral;
-  return `<span class="score" style="color:${col};background:${col}1f">${Math.round(s)}</span>`;
+  const tone = s >= 60 ? "green" : s >= 30 ? "amber" : "coral";
+  return `<span class="score" style="color:var(--${tone});background:color-mix(in srgb,currentColor 13%,transparent)">${Math.round(s)}</span>`;
 }
 function renderBenchmark(k) {
   const cat = CATS[k], m = cat.meta;
-  $("bmTitle").textContent = cat.title;
+  $("bmCategory").value = k;
+  $("bm").parentElement.scrollTo({ top: 0, left: 0, behavior: "instant" });
   $("bmSummary").innerHTML = [
-    `<b>${m.n_companies}</b> companies`, `<b>${m.n_multirotor}</b> free-flight multirotors`,
-    `median mass <b>${fmt(m.mass_kg, 1)} kg</b>`, `median Vmax <b>${fmt(m.v_max, 1)} m/s</b>`,
-    `median flight time <b>${fmt(m.endurance_min, 0)} min</b>`, `median robustness <b>${fmt(m.robustness, 0)}</b>/100`,
-  ].map((t) => `<span class="pill">${t}</span>`).join("");
+    [m.n_companies, "Companies"], [m.n_multirotor, "Free-flight multirotors"],
+    [`${fmt(m.mass_kg, 2)} kg`, "Median mass"], [`${fmt(m.v_max)} m/s`, "Median max speed"],
+    [`${fmt(m.endurance_min)} min`, "Median flight time"], [`${fmt(m.robustness, 0)}/100`, "Median robustness"],
+  ].map(([value, label]) => `<div><b>${value}</b>${label}</div>`).join("");
   const cols = ["Company", "Flagship model", "Airframe", "MTOW / TOW (kg)", "Max payload (kg)", "Max flight time (min)", "Max speed (m/s)", "Wind resistance (m/s)", "IP rating", "Robustness score (/100)", "Source link"];
   const head = ["Company", "Model", "Airframe", "Mass (kg)", "Payload (kg)", "Flight time (min)", "Max speed (m/s)", "Wind (m/s)", "IP", "Robustness", "Source"];
   $("bm").querySelector("thead").innerHTML = `<tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr>`;
   $("bm").querySelector("tbody").innerHTML = cat.companies.map((r) => `<tr>${cols.map((c) => {
     const v = r[c];
-    if (c === "Source link") return `<td>${v && /^https?:\/\//.test(v) ? `<a href="${v}" target="_blank" rel="noopener noreferrer" title="${v}">open ↗</a>` : "–"}</td>`;
+    if (c === "Source link") return `<td>${v && /^https?:\/\//.test(v) ? `<a href="${v}" target="_blank" rel="noopener noreferrer" title="${v}">Open ↗</a>` : "–"}</td>`;
     if (c === "Robustness score (/100)") return `<td>${scoreChip(v)}</td>`;
     if (c === "Company") return `<td><b>${v}</b></td>`;
     return `<td class="${v == null ? "muted" : ""}">${v == null ? "–" : typeof v === "number" ? +v.toFixed(2) : v}</td>`;
   }).join("")}</tr>`).join("");
 }
 
-/* ---------- page polish: active nav link + reveal on scroll ---------- */
-(() => {
-  const links = [...document.querySelectorAll(".nav nav a")];
-  const secs = links.map((a) => document.querySelector(a.getAttribute("href"))).filter(Boolean);
-  const spy = () => {
-    const y = window.scrollY + 120; let cur = null;
-    secs.forEach((s) => { if (s.offsetTop <= y) cur = s.id; });
-    links.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === `#${cur}`));
-  };
-  window.addEventListener("scroll", spy, { passive: true }); spy();
-  if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: 0.08 });
-  document.querySelectorAll(".section-head, .hero-stats, .rp-bar, .rp-panels, .two, .cards4, #benchmark .panel").forEach((n) => { n.classList.add("reveal"); io.observe(n); });
-})();
-
-init();
+/* ---------- responsive section navigation ---------- */
+const menu = $("menu");
+const links = [...$("navigation").querySelectorAll("a")];
+const sections = links.map((link) => document.querySelector(link.hash));
+function setMenu(open) {
+  $("navigation").classList.toggle("open", open);
+  menu.setAttribute("aria-expanded", open);
+  menu.querySelector("path").setAttribute("d", open ? "M5 5l14 14M5 19 19 5" : "M4 9h16M4 15h16");
+}
+menu.onclick = () => {
+  const open = menu.getAttribute("aria-expanded") !== "true";
+  setMenu(open);
+  if (open) links[0].focus({ preventScroll: true });
+};
+document.addEventListener("click", (event) => {
+  if (menu.getAttribute("aria-expanded") === "true" && !menu.contains(event.target)) setMenu(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+    setMenu(false);
+    menu.focus();
+  }
+});
+document.querySelector(".nav").addEventListener("focusout", (event) => {
+  if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false);
+});
+function markSection() {
+  const atBottom = Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight - 1;
+  let current = 0;
+  sections.forEach((section, i) => {
+    if (atBottom || section.getBoundingClientRect().top <= 130) current = i;
+  });
+  if (links[current].hasAttribute("aria-current")) return;
+  links.forEach((link) => link.removeAttribute("aria-current"));
+  links[current].setAttribute("aria-current", "location");
+}
+window.addEventListener("scroll", markSection, { passive: true });
+window.addEventListener("resize", markSection);
+$("watchReplay").addEventListener("click", () => {
+  const play = $("rpPlay");
+  if (!play.disabled && !play.classList.contains("playing")) play.click();
+});
+markSection();
+// Wait for the replay and the analysis panels to register their listeners.
+document.addEventListener("DOMContentLoaded", init, { once: true });

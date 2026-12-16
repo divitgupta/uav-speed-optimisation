@@ -11,11 +11,15 @@ from pathlib import Path
 
 import numpy as np
 from flask import Flask, jsonify, request, send_from_directory
+from werkzeug.exceptions import HTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from uav_opt.benchmark import CATEGORIES, category_uav, load_rows  # noqa: E402
-from uav_opt.model import UAV, Mission, budget_from_endurance, energy_kj, evaluate  # noqa: E402
+from uav_opt.model import (REL_MODELS, UAV, Mission, budget_from_endurance, energy_kj, evaluate,  # noqa: E402
+                           subsystem_breakdown, usable_battery_kj)
 from uav_opt.optimize import grid_search, nsga2, weighted_sum_scipy  # noqa: E402
+from uav_opt.route import ROUTE_METHODS, Leg, route_report  # noqa: E402
+from uav_opt.uncertainty import Spread, monte_carlo  # noqa: E402
 
 STATIC = Path(__file__).parent / "static"
 app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
@@ -51,12 +55,78 @@ def no_cache(resp):
     return resp
 
 
+class BadInput(ValueError):
+    """A request value that is missing, not a number or out of range (answered with HTTP 400)."""
+
+
+# name: (default, min, max). Ranges are wide enough for every drone in the benchmark.
+PARAMS = {
+    "mass": (2.04, 0.1, 200), "vmax": (20, 1, 60), "endurance": (30, 1, 2000), "payload": (0, 0, 100),
+    "distance": (5, 0.05, 200), "headwind": (0, -30, 30), "rmin": (0.995, 0.5, 0.99999),
+    "lam0": (0.01, 0, 1), "k": (2, 0, 20), "w": (0.5, 0, 1),
+    "altitude": (0, 0, 6000), "temp": (15, -30, 50), "soh": (1, 0.3, 1),
+}
+
+
+def num(params: dict, key: str, default=None, lo=None, hi=None, *, required=False) -> float:
+    """Read a number from the request; planner fields take their default and range from PARAMS."""
+    if default is None and lo is None and not required and key in PARAMS:
+        default, lo, hi = PARAMS[key]
+    raw = params.get(key, default)
+    if raw is None:
+        raise BadInput(f"'{key}' is required")
+    try:
+        x = float(raw)
+    except (TypeError, ValueError):
+        raise BadInput(f"'{key}' must be a number (got {raw!r})") from None
+    if not math.isfinite(x) or (lo is not None and x < lo) or (hi is not None and x > hi):
+        raise BadInput(f"'{key}' must be between {lo} and {hi} (got {raw!r})")
+    return x
+
+
+def choice(params: dict, key: str, options, default: str) -> str:
+    val = params.get(key, default)
+    if val not in options:
+        raise BadInput(f"'{key}' must be one of {', '.join(options)} (got {val!r})")
+    return val
+
+
+def body() -> dict:
+    p = request.get_json(silent=True)
+    if p is None:
+        p = {}
+    if not isinstance(p, dict):
+        raise BadInput("the request body must be a JSON object")
+    return p
+
+
 def build(params: dict) -> tuple[UAV, Mission]:
-    f = lambda k, d: float(params.get(k, d))
-    mass = f("mass", 2.04)
-    uav = UAV(mass_kg=mass, v_max=f("vmax", 20), battery_kJ=budget_from_endurance(mass, f("endurance", 30)),
-              lam0=f("lam0", 0.01), k=f("k", 2)).with_payload(f("payload", 0))
-    return uav, Mission(distance_km=f("distance", 5), headwind_ms=f("headwind", 0), r_min=f("rmin", 0.995))
+    f = lambda k: num(params, k)
+    mass = f("mass")
+    uav = UAV(mass_kg=mass, v_max=f("vmax"), battery_kJ=budget_from_endurance(mass, f("endurance")),
+              lam0=f("lam0"), k=f("k"), battery_health=f("soh"),
+              rel_model=choice(params, "rel_model", REL_MODELS, "uniform")).with_payload(f("payload"))
+    mission = Mission(distance_km=f("distance"), headwind_ms=f("headwind"), r_min=f("rmin"),
+                      altitude_m=f("altitude"), temp_c=f("temp"))
+    return uav, mission
+
+
+@app.errorhandler(BadInput)
+def bad_input(e):
+    return jsonify(error=str(e)), 400
+
+
+@app.errorhandler(HTTPException)
+def http_error(e):
+    if request.path.startswith("/api/"):
+        return jsonify(error=e.description), e.code
+    return e
+
+
+@app.errorhandler(Exception)
+def server_error(e):
+    app.logger.exception("unhandled error")
+    return jsonify(error="internal error while solving this mission"), 500
 
 
 @app.get("/")
@@ -78,17 +148,23 @@ def categories():
     return jsonify(clean(out))
 
 
+@app.get("/api/health")
+def health():
+    return jsonify(status="ok", categories=len(ROWS))
+
+
 @app.post("/api/optimize")
 def optimize():
-    p = request.get_json(force=True) or {}
+    p = body()
     uav, mission = build(p)
-    w = float(p.get("w", 0.5))
-    algo = p.get("algo", "grid")
+    w = num(p, "w")
+    algo = choice(p, "algo", ALGOS, "grid")
     res = ALGOS[algo](uav, mission, w)
     V = np.arange(0.5, uav.v_max + 1e-9, 0.05)
     ev = evaluate(V, uav, mission)
     out = dict(algo=ALGO_NAMES[algo], runtime_ms=res.runtime_ms, evaluations=res.evaluations,
-               battery_kJ=uav.battery_kJ, total_mass=uav.mass_kg,
+               battery_kJ=usable_battery_kj(uav, mission), battery_rated_kJ=uav.battery_kJ, total_mass=uav.mass_kg,
+               air_density=mission.rho,
                curves=dict(V=V, E=ev["E_kJ"], T=ev["T_min"], R=ev["R"], feasible=ev["feasible"].astype(int)))
     if res.v_star is None:
         out.update(ok=False)
@@ -96,7 +172,7 @@ def optimize():
     pt = evaluate(np.array([res.v_star]), uav, mission)
     pf = ev["feasible"] & (V >= res.v_energy - 1e-9)
     out.update(ok=True, v_star=res.v_star, v_energy=res.v_energy, v_time=res.v_time,
-               E=pt["E_kJ"][0], T=pt["T_min"][0], R=pt["R"][0], energy_pct=100 * pt["E_kJ"][0] / uav.battery_kJ,
+               E=pt["E_kJ"][0], T=pt["T_min"][0], R=pt["R"][0], energy_pct=100 * pt["E_kJ"][0] / out["battery_kJ"],
                feasible_min=V[ev["feasible"]].min(), feasible_max=V[ev["feasible"]].max(),
                pareto=dict(T=ev["T_min"][pf], E=ev["E_kJ"][pf]))
     if res.front is not None and algo == "nsga2":
@@ -112,15 +188,63 @@ def optimize():
 
 @app.post("/api/compare")
 def compare():
-    p = request.get_json(force=True) or {}
+    p = body()
     uav, mission = build(p)
-    w = float(p.get("w", 0.5))
+    w = num(p, "w")
     rows = []
     for key, fn in ALGOS.items():
         r = fn(uav, mission, w)
         rows.append(dict(method=ALGO_NAMES[key], v_star=r.v_star, v_energy=r.v_energy, v_time=r.v_time,
                          evaluations=r.evaluations, runtime_ms=r.runtime_ms))
     return jsonify(clean(rows))
+
+
+@app.post("/api/route")
+def route():
+    """Different speed on every leg. Body: mission/drone fields + legs=[{distance, headwind, payload}]."""
+    p = body()
+    uav, mission = build({**p, "payload": 0})   # payload is given per leg
+    legs_in = p.get("legs")
+    if not isinstance(legs_in, list) or not 1 <= len(legs_in) <= 8:
+        raise BadInput("'legs' must be a list of 1 to 8 legs")
+    legs = []
+    for i, leg in enumerate(legs_in, 1):
+        if not isinstance(leg, dict):
+            raise BadInput(f"leg {i} must be an object")
+        legs.append(Leg(distance_km=num(leg, "distance", None, 0.05, 100, required=True),
+                        headwind_ms=num(leg, "headwind", 0, -30, 30), payload_kg=num(leg, "payload", 0, 0, 100)))
+    method = choice(p, "method", ROUTE_METHODS, "slsqp")
+    return jsonify(clean(route_report(uav, legs, mission, num(p, "w"), method)))
+
+
+@app.post("/api/uncertainty")
+def uncertainty():
+    """Monte Carlo over wind, mass, battery and failure rate around the planner's mission."""
+    p = body()
+    uav, mission = build(p)
+    spread = Spread(headwind_sd=num(p, "headwind_sd", 2.0, 0, 15), mass_sd=num(p, "mass_sd", 0.05, 0, 0.5),
+                    battery_sd=num(p, "battery_sd", 0.05, 0, 0.5), lam0_factor=num(p, "lam0_factor", 2.0, 1, 10),
+                    n=int(num(p, "samples", 2000, 100, 20000)), seed=int(num(p, "seed", 0, 0, 1e9)))
+    target = num(p, "success_target", mission.r_min, 0.5, 0.99999)
+    return jsonify(clean(monte_carlo(uav, mission, num(p, "w"), spread, target)))
+
+
+@app.post("/api/reliability")
+def reliability_breakdown():
+    """Failure probability of each subsystem at speed V (default: the optimal speed)."""
+    p = body()
+    uav, mission = build(p)
+    if "V" in p:
+        V = num(p, "V", None, 0.5, uav.v_max, required=True)
+    else:
+        res = grid_search(uav, mission, num(p, "w"))
+        V = res.v_star if res.v_star is not None else uav.v_max
+    if V <= mission.headwind_ms:
+        raise BadInput("the drone cannot make progress at this speed against the headwind")
+    parts = subsystem_breakdown(V, uav, mission)
+    return jsonify(clean(dict(V=V, rel_model=uav.rel_model, subsystems=parts,
+                              R=float(np.prod([1 - x["p_fail"] for x in parts])),
+                              source="Petritoli, Leccese & Ciani (2018), Sensors 18(9):3171, Table 2")))
 
 
 if __name__ == "__main__":

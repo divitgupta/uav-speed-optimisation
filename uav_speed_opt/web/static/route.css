@@ -1,0 +1,85 @@
+/* Route editor */
+#routeLegs { display: grid; gap: 12px; margin-top: 22px; }
+.route-leg {
+  display: grid; align-items: end; grid-template-columns: 84px repeat(3, minmax(0, 1fr)) 38px;
+  gap: clamp(10px, 1.6vw, 22px);
+}
+.route-leg .study-field { min-width: 0; }
+.route-index { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; }
+.route-index::before { content: ""; width: 8px; height: 8px; border: 2px solid var(--blue); border-radius: 50%; }
+.route-leg:last-child .route-index::before { background: var(--blue); }
+.route-remove { color: var(--muted); display: grid; place-items: center; width: 38px; height: 40px; border-radius: 50%; }
+.route-remove:hover:enabled { background: var(--chrome); color: var(--coral); }
+.route-remove svg { width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+#routeStudy .route-actions { align-items: center; gap: 16px; margin-top: 20px; }
+#routeStudy .route-method { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+#routeMethod { width: auto; min-width: 112px; }
+#routeLength { margin: 0; font-variant-numeric: tabular-nums; }
+@media (min-width: 701px) {
+  .route-leg + .route-leg .study-field > span {
+    position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden;
+  }
+}
+
+/* Route report */
+.route-speeds { font-variant-numeric: tabular-nums; }
+.route-speeds > div {
+  display: grid; grid-template-columns: 52px 98px 1fr 100px 100px; align-items: center; gap: 15px;
+  border-bottom: 1px solid var(--line); padding: 13px 0; font-size: 14px;
+}
+.route-speeds strong { color: var(--link); font-size: 16px; }
+.route-speeds span:nth-last-child(-n+2) { text-align: right; color: var(--muted); }
+.route-speedbar { height: 6px; background: var(--chrome); border-radius: 6px; overflow: hidden; }
+.route-speedbar i { display: block; height: 100%; background: var(--blue); border-radius: inherit; }
+.route-compare summary {
+  cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between;
+  margin-top: 14px; padding: 8px 0; font-weight: 550; font-size: 15px;
+}
+.route-compare .tbl-wrap { margin: 12px 0; }
+.route-compare .tbl { min-width: 680px; }
+.route-compare td:nth-child(2) { max-width: 250px; }
+.route-ok { color: var(--green); }
+.route-limit { color: var(--amber); }
+
+@media (max-width: 700px) {
+  #routeLegs { gap: 13px; margin-top: 14px; }
+  .route-leg {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 6px 10px;
+    padding-top: 6px; border-top: 1px solid var(--line);
+  }
+  .route-index { grid-area: 1 / 1 / 2 / 3; }
+  .route-remove { grid-area: 1 / 3; justify-self: end; }
+  .route-leg .study-field > span { font-size: 12px; }
+  .route-leg .study-field > span > span { display: block; }
+  #routeStudy .route-actions { display: grid; grid-template-columns: 1fr auto; gap: 12px; }
+  #routeStudy .route-method, #routeAdd { margin: 0; justify-self: start; }
+  #routeLength { text-align: right; }
+  .route-speeds > div { grid-template-columns: 1fr 1fr; gap: 5px 8px; }
+  .route-speeds strong { text-align: right; }
+  .route-speedbar { grid-column: 1 / -1; margin: 3px 0; }
+  .route-speeds span:nth-last-child(2) { text-align: left; }
+}
+@media (max-width: 480px) {
+  #routeStudy .route-method { display: grid; grid-column: 1 / -1; justify-self: stretch; gap: 5px; }
+  #routeRun { grid-column: 1 / -1; }
+  .route-leg { column-gap: 7px; }
+  .route-leg .study-field input { padding-inline: 8px; }
+}
+
+.route-front { border-top: 1px solid var(--line); margin-top: 8px; }
+.route-front summary { margin-top: 6px; }
+.front-chart {
+  display: grid; grid-template-columns: auto minmax(0,1fr); gap: 10px 18px;
+  margin: 22px 10px 6px 0; font-size: 12px; color: var(--muted);
+}
+.front-scale, .front-axis { display: flex; justify-content: space-between; }
+.front-scale { flex-direction: column; margin-block: -7px; }
+.front-axis { grid-column: 2; }
+.front-plot { position: relative; height: 158px; border: 1px solid var(--line); }
+.front-plot svg { width: 100%; height: 100%; overflow: visible; }
+.front-plot i, .front-plot b {
+  position: absolute; width: 5px; height: 5px; border-radius: 50%; background: var(--blue);
+  transform: translate(-50%,-50%);
+}
+.front-plot b { width: 13px; height: 13px; border: 2px solid var(--solid); background: var(--amber); }
+.route-front output { display: block; text-align: center; font-variant-numeric: tabular-nums; }

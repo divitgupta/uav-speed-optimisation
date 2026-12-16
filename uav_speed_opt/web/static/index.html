@@ -1,244 +1,413 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>UAV Flight-Speed Optimiser</title>
-  <meta name="description" content="Find the UAV flight speed that minimises energy and delivery time while keeping mission reliability above a target.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%230F1626'/><path d='M6 19 L16 9 L26 19' stroke='%233DD6F5' stroke-width='3' fill='none' stroke-linecap='round'/></svg>">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <title>UAV Speed Optimiser</title>
+  <meta name="description" content="Find a drone speed that balances battery use and delivery time while meeting your mission’s reliability target.">
+  <link rel="icon" href="/static/drone.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#000000">
+  <script>
+    // Set the saved appearance before the first paint.
+    try {
+      if (localStorage.getItem("uav-theme") === "light") document.documentElement.dataset.theme = "light";
+    } catch {}
+  </script>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/replay.css">
+  <link rel="stylesheet" href="/static/showcase.css">
+  <link rel="stylesheet" href="/static/studies.css">
+  <link rel="stylesheet" href="/static/route.css">
+  <link rel="stylesheet" href="/static/uncertainty.css">
 </head>
 <body>
-  <div class="bg-fx" aria-hidden="true"></div>
+  <a class="skip" href="#planner">Skip to mission planner</a>
   <header class="nav">
-    <a class="brand" href="#top">
-      <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="9" cy="9" r="6"/><circle cx="31" cy="9" r="6"/><circle cx="9" cy="31" r="6"/><circle cx="31" cy="31" r="6"/><path d="M13 13 L27 27 M27 13 L13 27"/><rect x="15" y="15" width="10" height="10" rx="2"/></svg>
-      <span>UAV Speed <b>Optimiser</b></span>
-    </a>
-    <nav>
-      <a href="#planner">Planner</a><a href="#replay">Replay</a><a href="#tradeoff">Trade-off</a><a href="#benchmark">Benchmark</a><a href="#method">Method</a>
-    </nav>
-    <span class="live"><i></i>Model live</span>
-    <span class="pill sdg">SDG 9 · Industry, Innovation &amp; Infrastructure</span>
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top"><img src="/static/drone.svg" width="33" height="33" alt="">UAV Speed Optimiser</a>
+      <nav id="navigation" aria-label="Main">
+        <a href="#top" aria-current="location">Overview</a>
+        <a href="#planner">Planner</a>
+        <a href="#insights">Analysis</a>
+        <a href="#replay">Replay</a>
+        <a href="#tradeoff">Trade-off</a>
+        <a href="#benchmark">Benchmark</a>
+        <a href="#method">Method</a>
+      </nav>
+      <div class="appearance">
+        <span class="live" id="modelState">Connecting</span>
+        <button class="round-control" id="themeToggle" aria-label="Switch to light theme">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <g class="sun"><circle cx="12" cy="12" r="4.3"/><path d="M12 1.8v2.4m0 15.6v2.4M1.8 12h2.4m15.6 0h2.4M4.8 4.8l1.7 1.7m11 11 1.7 1.7m-14.4 0 1.7-1.7m11-11 1.7-1.7"/></g>
+            <path class="moon" d="M20.6 14A8.8 8.8 0 1 1 10 3.4 7.3 7.3 0 0 0 20.6 14Z"/>
+          </svg>
+        </button>
+      </div>
+      <button class="menu" id="menu" aria-label="Navigation menu" aria-expanded="false" aria-controls="navigation">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16M4 15h16"/></svg>
+      </button>
+    </div>
   </header>
 
   <main id="top">
-    <!-- HERO -->
-    <section class="hero">
-      <div class="hero-grid">
-        <div class="hero-text">
-          <p class="eyebrow"><i></i>Experiential Learning Project · RV College of Engineering</p>
-          <h1>Minimizing energy &amp; delivery time <span class="grad-text">while ensuring high reliability in UAVs</span></h1>
-          <p class="lede">Every drone mission trades battery energy against delivery time and the risk of failure. Flight speed is the one knob that
-            controls all three. This tool models a multirotor's power, time and reliability, then finds the <b>optimal feasible speed</b>
-            for your mission using three optimisation algorithms.</p>
-          <div class="hero-cta">
-            <a class="btn primary" href="#planner">Plan a mission <span aria-hidden="true">→</span></a>
-            <a class="btn ghost" href="#replay">Watch a replay</a>
+    <section class="hero" aria-labelledby="heroTitle">
+      <div class="showcase" id="showcase">
+        <div class="screen" id="screen" data-shot="0">
+          <div class="shot product">
+            <div class="product-copy">
+              <h1 id="heroTitle">Flight speed, <span>optimised.</span></h1>
+              <p>Balance battery life, delivery time and reliability for every flight.</p>
+              <div class="hero-actions">
+                <a class="btn primary" href="#planner">Plan a mission <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+                <a class="play-link" id="watchReplay" href="#replay">Watch replay<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 7.7v8.6l7-4.3z" fill="currentColor" stroke="none"/></svg></a>
+              </div>
+            </div>
+            <div class="product-stage">
+              <video id="orbit" muted playsinline loop preload="none" aria-hidden="true" disablepictureinpicture></video>
+            </div>
           </div>
-        </div>
-
-        <div class="panel hud hero-visual" aria-label="Animated example flight">
-          <div class="hv-top"><span class="hv-tag"><i></i>LIVE MODEL</span><span id="hvCat" class="hv-cat">–</span></div>
-          <svg viewBox="0 0 480 270" class="hv-svg" aria-hidden="true">
-            <defs>
-              <linearGradient id="hvGrad" x1="0" x2="1"><stop offset="0" stop-color="#34E3A1"/><stop offset=".5" stop-color="#38E1FF"/><stop offset="1" stop-color="#8B7CFF"/></linearGradient>
-              <radialGradient id="hvGlow"><stop offset="0" stop-color="#38E1FF" stop-opacity=".55"/><stop offset="1" stop-color="#38E1FF" stop-opacity="0"/></radialGradient>
-            </defs>
-            <g stroke="rgba(140,170,230,.07)">
-              <path d="M0 45H480M0 90H480M0 135H480M0 180H480M0 225H480M60 0V270M120 0V270M180 0V270M240 0V270M300 0V270M360 0V270M420 0V270"/>
-            </g>
-            <g fill="none" stroke="rgba(139,124,255,.13)">
-              <path d="M-20 200 C 80 150, 140 230, 240 190 S 400 120, 500 170"/><path d="M-20 230 C 90 180, 150 260, 250 220 S 410 150, 500 200"/>
-              <path d="M-20 60 C 70 90, 160 20, 260 50 S 420 100, 500 60"/>
-            </g>
-            <path id="hvRoute" d="M58 222 C 140 222, 150 104, 236 116 S 352 196, 422 66" fill="none" stroke="rgba(140,170,230,.28)" stroke-width="2" stroke-dasharray="5 7"/>
-            <path class="hv-progress" d="M58 222 C 140 222, 150 104, 236 116 S 352 196, 422 66" fill="none" stroke="url(#hvGrad)" stroke-width="3.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100">
-              <animate attributeName="stroke-dashoffset" values="100;0;0" keyTimes="0;.8;1" dur="7s" repeatCount="indefinite"/></path>
-            <g transform="translate(58 222)"><rect x="-10" y="-10" width="20" height="20" rx="5" fill="#0B1222" stroke="#93A1BA" stroke-width="1.5"/><text x="0" y="30" text-anchor="middle">BASE</text></g>
-            <g transform="translate(422 66)">
-              <circle r="22" fill="none" stroke="#34E3A1" stroke-opacity=".35" class="hv-ping"/>
-              <circle r="11" fill="none" stroke="#34E3A1" stroke-width="2"/><circle r="4" fill="#34E3A1"/>
-              <text x="0" y="-22" text-anchor="middle">DROP-OFF</text>
-            </g>
-            <g class="hv-drone">
-              <circle r="26" fill="url(#hvGlow)"/>
-              <path d="M-9 -9 L9 9 M9 -9 L-9 9" stroke="#38E1FF" stroke-width="2.6"/>
-              <g fill="#0B1222" stroke="#38E1FF" stroke-width="1.8"><circle cx="-9" cy="-9" r="5"/><circle cx="9" cy="-9" r="5"/><circle cx="-9" cy="9" r="5"/><circle cx="9" cy="9" r="5"/></g>
-              <rect x="-4.5" y="-4.5" width="9" height="9" rx="2.5" fill="#38E1FF"/>
-              <animateMotion dur="7s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;.8;1" calcMode="linear"><mpath href="#hvRoute"/></animateMotion>
-            </g>
-          </svg>
-          <div class="hv-read">
-            <div><span>Recommended speed</span><b><em id="hvV">–</em> m/s</b></div>
-            <div><span>Energy saved vs 10 m/s</span><b class="g" id="hvE">–</b></div>
-            <div><span>Mission reliability</span><b id="hvR">–</b></div>
+          <div class="shot aerial ridge" aria-hidden="true" inert>
+            <video data-film="ridge" muted playsinline loop preload="none" poster="/static/films/ridge.webp" aria-hidden="true" disablepictureinpicture></video>
+            <div class="film-caption wrap">
+              <h2><span id="energyFigure">Energy</span><span id="energyText">in flight.</span></h2>
+              <p id="energyCaption">See how airspeed changes the energy your drone uses.</p>
+              <a class="film-link" href="#planner">Adjust your mission <span aria-hidden="true">›</span></a>
+            </div>
+          </div>
+          <div class="shot aerial tide" aria-hidden="true" inert>
+            <video data-film="tide" muted playsinline loop preload="none" poster="/static/films/tide.webp" aria-hidden="true" disablepictureinpicture></video>
+            <div class="film-caption wrap">
+              <h2><span id="timeFigure">Time</span><span id="timeText">in the air.</span></h2>
+              <p id="timeCaption">Compare the flight time at different speeds.</p>
+              <a class="film-link" href="#replay">Compare flights <span aria-hidden="true">›</span></a>
+            </div>
+          </div>
+          <div class="cinema-controls wrap">
+            <button class="explore" id="explore"><span id="exploreTitle">Scroll to explore</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 7 6 6 6-6"/></svg></button>
+            <div class="chapters" role="group" aria-label="Flight films">
+              <button aria-label="Drone overview" title="Drone overview" aria-current="step"></button>
+              <button aria-label="Energy use" title="Energy use"></button>
+              <button aria-label="Flight time" title="Flight time"></button>
+            </div>
+            <button id="motionToggle" aria-label="Pause motion" class="round-control">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause-icon" d="M6.5 5.5h4v13h-4zM14 5.5h4v13h-4z"/><path class="play-icon" d="M7 4.7v14.6L19 12Z"/></svg>
+            </button>
           </div>
         </div>
       </div>
-
-      <div class="hero-stats">
-        <div class="stat"><span class="si"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8 8l8 8M16 8l-8 8"/></svg></span><div><b>50</b><span>commercial drones benchmarked</span></div></div>
-        <div class="stat"><span class="si"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></span><div><b>6</b><span>application categories</span></div></div>
-        <div class="stat"><span class="si"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></span><div><b>3</b><span>optimisers: grid, SciPy, NSGA-II</span></div></div>
-        <div class="stat"><span class="si"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg></span><div><b>0.05 kJ</b><span>max model error vs reference</span></div></div>
+      <div class="wrap summary" aria-label="Current mission results">
+        <div class="summary-stat">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5.6 24a13 13 0 1 1 20.8 0H5.6Z"/><path d="M16 7v2M8.6 10l1.5 1.5M5.7 17h2M24.3 17h2M15.9 18l6.3-8"/><circle cx="16" cy="18" r="1.8" fill="currentColor"/></svg>
+          <div><span>Optimal speed</span><strong><span id="hvV">–</span> <small>m/s</small></strong></div>
+        </div>
+        <div class="summary-stat energy">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1.7" y="8.2" width="25.5" height="15.6" rx="3.8"/><path d="M30.3 13.7v4.6"/><path d="M16 10.3 10 17h4l-1 4.7L19 15h-4Z" fill="currentColor" stroke-width=".8"/></svg>
+          <div><span id="hvELabel" title="Compared with a fixed speed of 10 m/s">Energy saved</span><strong id="hvE">–</strong></div>
+        </div>
+        <div class="summary-stat time">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12.5"/><path d="M16 8v8l5 3"/></svg>
+          <div><span>Delivery time</span><strong><span id="hvT">–</span> <small>min</small></strong></div>
+        </div>
+        <div class="summary-stat reliability">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2.5c3.8 2.2 7.2 3.5 11 4.4V15c0 6-3.6 10.9-11 14.5C8.6 25.9 5 21 5 15V6.9C8.8 6 12.2 4.7 16 2.5Z"/><path d="m11.5 15.5 3.1 3.2 6.3-6.2"/></svg>
+          <div><span>Mission reliability</span><strong id="hvR">–</strong></div>
+        </div>
       </div>
     </section>
 
-    <!-- PLANNER -->
-    <section id="planner" class="section">
-      <div class="section-head"><span class="kicker">01 · Plan</span><h2>Mission planner</h2><p>Pick a drone category (defaults come from the industry benchmark), then adjust the mission.</p></div>
+    <section id="planner" class="wrap section">
+      <div class="section-head row-between">
+        <div><h2>Mission planner</h2><p>Choose a drone category and adjust the flight conditions to see how your results change.</p></div>
+        <button id="reset" class="reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.5 9a8.5 8.5 0 1 1-.3 5"/></svg>Reset defaults</button>
+      </div>
+      <p class="infeasible panel" role="alert" id="requestError" hidden><span id="requestMessage"></span> <button id="retry">Try again</button></p>
       <div class="planner">
-        <aside class="panel controls">
+        <aside class="panel controls" aria-label="Mission settings">
+          <a class="mobile-result" href="#results"><span id="quickSpeed"></span>View results<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7"/></svg></a>
           <div class="group">
-            <label class="glabel">Drone category</label>
-            <div id="cats" class="chips"></div>
-          </div>
-          <div class="group">
-            <label class="glabel">Example missions</label>
-            <div id="examples" class="examples"></div>
+            <h3 class="glabel" id="catLabel">Drone category</h3>
+            <div id="cats" class="chips" role="group" aria-labelledby="catLabel"></div>
+            <label class="preset"><span class="visually-hidden">Example missions</span><select id="examples"><option>Example missions</option></select></label>
             <p id="exNote" class="ex-note" hidden></p>
           </div>
           <div class="group">
-            <label class="glabel">Drone</label>
-            <div class="slider" data-key="mass" data-min="0.3" data-max="120" data-step="0.1" data-unit="kg" data-label="Take-off mass"></div>
-            <div class="slider" data-key="payload" data-min="0" data-max="20" data-step="0.1" data-unit="kg" data-label="Extra payload"></div>
-            <div class="slider" data-key="vmax" data-min="5" data-max="40" data-step="0.1" data-unit="m/s" data-label="Max speed"></div>
-            <div class="slider" data-key="endurance" data-min="5" data-max="120" data-step="1" data-unit="min" data-label="Published flight time"></div>
-          </div>
-          <div class="group">
-            <label class="glabel">Mission</label>
+            <h3 class="glabel">Flight conditions</h3>
             <div class="slider" data-key="distance" data-min="0.5" data-max="30" data-step="0.5" data-unit="km" data-label="Distance"></div>
-            <div class="slider" data-key="headwind" data-min="0" data-max="12" data-step="0.5" data-unit="m/s" data-label="Headwind"></div>
-            <div class="slider" data-key="rmin" data-min="0.98" data-max="0.9995" data-step="0.0005" data-unit="" data-label="Required reliability" data-dp="4"></div>
-            <div class="slider" data-key="w" data-min="0" data-max="1" data-step="0.05" data-unit="" data-label="Priority: time ← → energy" data-dp="2"></div>
+            <div class="slider" data-key="payload" data-min="0" data-max="20" data-step="0.1" data-unit="kg" data-label="Extra payload"></div>
+            <div class="slider" data-key="headwind" data-min="-30" data-max="30" data-step="0.5" data-unit="m/s" data-label="Wind"></div>
+            <div class="slider" data-key="rmin" data-min="0.98" data-max="0.9995" data-step="0.0005" data-unit="" data-label="Required reliability"></div>
+            <div class="slider" data-key="w" data-min="0" data-max="1" data-step="0.05" data-unit="" data-label="Priority"></div>
           </div>
           <details class="group">
-            <summary class="glabel">Reliability model (assumption)</summary>
-            <div class="slider" data-key="lam0" data-min="0.001" data-max="0.1" data-step="0.0005" data-unit="/h" data-label="Base failure rate λ0" data-dp="4"></div>
+            <summary class="glabel">Drone specifications</summary>
+            <div class="slider" data-key="mass" data-min="0.3" data-max="120" data-step="0.01" data-unit="kg" data-label="Take-off mass"></div>
+            <div class="slider" data-key="vmax" data-min="5" data-max="40" data-step="0.1" data-unit="m/s" data-label="Max speed"></div>
+            <div class="slider" data-key="endurance" data-min="5" data-max="120" data-step="0.5" data-unit="min" data-label="Published flight time"></div>
+          </details>
+          <details class="group" id="siteConditions">
+            <summary class="glabel">Operating conditions</summary>
+            <div class="slider" data-key="altitude" data-min="0" data-max="6000" data-step="50" data-unit="m" data-label="Site altitude"></div>
+            <div class="slider" data-key="temp" data-min="-30" data-max="50" data-step="1" data-unit="°C" data-label="Temperature"></div>
+            <div class="slider" data-key="soh" data-min="0.3" data-max="1" data-step="0.01" data-label="Battery health"></div>
+            <p class="note">Altitude and temperature affect air density. Temperature and battery health change the energy available for flight.</p>
+          </details>
+          <details class="group" id="reliabilitySettings">
+            <summary class="glabel">Reliability assumptions</summary>
+            <label class="preset"><span class="visually-hidden">Reliability model</span>
+              <select id="relModel"><option value="uniform">Uniform model</option><option value="subsystem">Subsystem model</option></select>
+            </label>
+            <p class="note" id="relExplanation"></p>
+            <div class="slider" data-key="lam0" data-min="0.001" data-max="0.1" data-step="0.0001" data-unit="/h" data-label="Base failure rate λ0" data-dp="4"></div>
             <div class="slider" data-key="k" data-min="0" data-max="10" data-step="0.5" data-unit="" data-label="Speed-stress factor k" data-dp="1"></div>
+            <a class="subsystem-link" href="#insights" data-study="reliabilityStudy">See subsystem risks <span aria-hidden="true">›</span></a>
           </details>
           <div class="group">
-            <label class="glabel">Optimiser</label>
-            <div id="algos" class="seg">
-              <button data-algo="grid" class="on">Grid</button><button data-algo="scipy">SciPy</button><button data-algo="nsga2">NSGA-II</button>
+            <h3 class="glabel" id="algoLabel">Optimiser</h3>
+            <div id="algos" class="seg" role="group" aria-labelledby="algoLabel">
+              <button data-algo="grid" aria-pressed="true">Grid</button><button data-algo="scipy" aria-pressed="false">SciPy</button><button data-algo="nsga2" aria-pressed="false">NSGA-II</button>
             </div>
           </div>
-          <button id="reset" class="btn ghost small">Reset to category defaults</button>
         </aside>
 
-        <div class="results">
-          <div class="panel hud result-hero" id="resultHero">
-            <div class="vstar">
-              <span class="label">Recommended speed</span>
-              <div class="big"><span id="vStar">–</span><small>m/s</small></div>
-              <span class="sub" id="vStarKmh">–</span>
+        <div class="results" id="results" aria-busy="true">
+          <div class="panel result-hero" id="resultHero">
+            <div class="row-between">
+              <h3>Recommended speed</h3>
+              <span class="mission-tag" id="hvCat"></span>
             </div>
-            <div class="speedbar-wrap">
-              <div class="speedbar" id="speedbar">
-                <div class="band" id="sbBand"></div>
-                <div class="pareto" id="sbPareto"></div>
-                <div class="marker" id="sbStar"><span>V*</span></div>
+            <div class="recommendation" id="recommendation">
+              <div class="vstar" role="status">
+                <div class="big"><span id="vStar">–</span><small>m/s</small></div>
+                <span class="sub" id="vStarKmh"></span>
               </div>
-              <div class="sb-scale"><span>0</span><span id="sbMax">Vmax</span></div>
-              <div class="sb-legend"><span><i class="lg band"></i>feasible speeds</span><span><i class="lg pareto"></i>energy ↔ time trade-off zone</span><span><i class="lg star"></i>chosen speed V*</span></div>
+              <div class="speedbar-wrap">
+                <div class="speedbar" id="speedbar" role="img" aria-label="Feasible speed range">
+                  <div class="band" id="sbBand"></div>
+                  <div class="pareto" id="sbPareto"></div>
+                  <div class="marker" id="sbStar"></div>
+                </div>
+                <div class="sb-scale"><span>0 m/s</span><span id="sbMax"></span></div>
+                <div class="legend"><span><i class="band"></i>Feasible speeds</span><span><i class="pareto"></i>Trade-off <span id="zoneRange"></span></span><span><i class="marker"></i>Recommended</span></div>
+              </div>
             </div>
-            <div class="algo-tag" id="algoTag">–</div>
+            <p class="infeasible" role="alert" id="infeasible" hidden>
+              <b>No feasible speed.</b> <span id="limitReason"></span>
+            </p>
+            <div class="metrics" id="metrics">
+              <div class="metric"><span>Energy used</span><b id="mE">–</b><span class="sub" id="mEsub"></span><div class="meter"><i id="mEbar"></i></div></div>
+              <div class="metric"><span>Delivery time</span><b id="mT">–</b><span class="sub" id="mTsub"></span></div>
+              <div class="metric"><span>Est. reliability</span><b id="mR">–</b><span class="sub" id="mRsub"></span></div>
+              <div class="metric"><span id="mSLabel">Energy saved</span><b id="mS">–</b><span class="sub" id="mSsub"></span></div>
+            </div>
+            <div class="conditions-readout">
+              <span>Air density <b id="airDensity">–</b></span>
+              <span>Usable / rated battery <b id="batteryBudget">–</b></span>
+              <span>Take-off mass <b id="totalMass">–</b></span>
+            </div>
+            <div class="result-foot"><span id="algoTag"></span><a id="resultReplay" href="#replay">Mission replay <span aria-hidden="true">›</span></a></div>
           </div>
-          <div class="infeasible panel" id="infeasible" hidden>
-            <b>No feasible speed.</b> This mission breaks the battery or reliability limit. Shorten the distance, reduce payload or headwind, or relax the required reliability.
+          <div class="panel analysis" id="analysis">
+            <h3>Performance by speed</h3>
+            <div class="charts">
+              <div id="chE" class="chart"></div><div id="chT" class="chart"></div><div id="chR" class="chart"></div>
+            </div>
+            <div class="legend">
+              <span><i class="band"></i>Feasible speeds</span><span><i class="marker"></i>Recommended speed</span><span><i class="limit"></i>Battery or reliability limit</span>
+            </div>
           </div>
-          <div class="metrics">
-            <div class="panel metric"><span class="mi"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M6 10v4M10 10v4"/></svg></span><span class="label">Energy used</span><b id="mE">–</b><div class="meter"><i id="mEbar"></i></div><span class="sub" id="mEsub">–</span></div>
-            <div class="panel metric"><span class="mi"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="label">Delivery time</span><b id="mT">–</b><span class="sub" id="mTsub">–</span></div>
-            <div class="panel metric"><span class="mi"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg></span><span class="label">Mission reliability</span><b id="mR">–</b><span class="sub" id="mRsub">–</span></div>
-            <div class="panel metric accent"><span class="mi"><svg viewBox="0 0 24 24"><path d="M3 7l6 6 4-4 8 8"/><path d="M21 11v6h-6"/></svg></span><span class="label">Energy saved vs 10 m/s</span><b id="mS">–</b><span class="sub" id="mSsub">–</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="insights" class="wrap section" aria-labelledby="insightsTitle">
+      <div class="section-head row-between">
+        <div>
+          <h2 id="insightsTitle">Mission analysis</h2>
+          <p id="studyContext">Uses the current drone and operating conditions.</p>
+        </div>
+        <a href="#planner" class="reset">Edit mission <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="study-tabs" role="tablist" aria-label="Mission analysis">
+        <button role="tab" id="routeTab" aria-selected="true" aria-controls="routeStudy">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="17" r="3"/><circle cx="19" cy="7" r="3"/><path d="M8 17h8a2.5 2.5 0 0 0 0-5H8a2.5 2.5 0 0 1 0-5h8"/></svg>
+          Route
+        </button>
+        <button role="tab" id="uncertaintyTab" aria-selected="false" aria-controls="uncertaintyStudy" tabindex="-1">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19h20M3 16c5 0 5-12 9-12s4 12 9 12M12 9v1m0 4v1"/></svg>
+          Uncertainty
+        </button>
+        <button role="tab" id="reliabilityTab" aria-selected="false" aria-controls="reliabilityStudy" tabindex="-1">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5z"/><path d="m8.5 12 2.3 2.3 4.8-5"/></svg>
+          Reliability
+        </button>
+      </div>
+      <div class="study-panels" id="studyPanels" inert>
+        <div id="routeStudy" class="study panel" role="tabpanel" aria-labelledby="routeTab"></div>
+        <div id="uncertaintyStudy" class="study panel" role="tabpanel" aria-labelledby="uncertaintyTab" hidden></div>
+        <div id="reliabilityStudy" class="study panel" role="tabpanel" aria-labelledby="reliabilityTab" hidden>
+          <div class="study-heading">
+            <div><h3>Subsystem reliability</h3><p class="study-note">Estimate the chance of each subsystem failing during one flight.</p></div>
           </div>
-          <div class="panel charts">
-            <div id="chE" class="chart"></div><div id="chT" class="chart"></div><div id="chR" class="chart"></div>
+          <form id="riskForm" class="study-fields">
+            <label class="study-field">Reliability model
+              <select id="riskModel"><option value="uniform">Uniform</option><option value="subsystem">Subsystem</option></select>
+            </label>
+            <label class="study-field">Airspeed
+              <select id="riskMode"><option value="planner">Recommended speed</option><option value="custom">Custom speed</option></select>
+            </label>
+            <label class="study-field" id="customRisk" hidden>Custom speed (m/s)
+              <input type="number" id="riskSpeed" min="0.5" step="any" required disabled>
+            </label>
+            <button class="btn primary small" id="checkRisk" type="submit">Check reliability</button>
+          </form>
+          <p id="riskExplanation" class="study-note"></p>
+          <p id="riskStatus" class="study-status" role="status"></p>
+          <div id="riskResults" hidden>
+            <div class="study-summary">
+              <div><span>Tested speed</span><strong id="riskV"></strong></div>
+              <div><span>Flight reliability</span><strong id="riskR"></strong></div>
+              <div><span>Target</span><strong id="riskTarget"></strong></div>
+            </div>
+            <div class="risk-key"><span>Failure probability per flight</span><div><span>Speed-sensitive</span><span>Base rate only</span></div></div>
+            <div id="riskBars"></div>
+            <p class="study-note" id="riskSource"></p>
           </div>
         </div>
       </div>
     </section>
 
     <!-- REPLAY -->
-    <section id="replay" class="section">
-      <div class="section-head"><span class="kicker">02 · Simulate</span><h2>Mission replay</h2>
-        <p>Both drones fly the planner's current mission at the same time: drone A at the optimal speed, drone B at a speed you choose.</p></div>
+    <section id="replay" class="wrap section">
+      <div class="section-head"><h2>Mission replay</h2>
+        <p>Compare the recommended speed for drone A with a speed you choose for drone B.</p></div>
       <div class="panel rp-bar">
         <div class="rp-controls">
-          <button id="rpRestart" class="btn small" title="Back to the start">◀|</button>
-          <button id="rpPlay" class="btn primary small rp-play">Play</button>
+          <button id="rpRestart" disabled class="btn small" title="Back to the start" aria-label="Restart replay"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M4 4h2v12H4zM16 4v12l-9-6z"/></svg></button>
+          <button id="rpPlay" disabled class="btn primary small rp-play">Play</button>
           <label class="rp-lbl">Playback
-            <select id="rpSpeed"><option value="10">10×</option><option value="30" selected>30×</option><option value="60">60×</option><option value="120">120×</option></select>
+            <select id="rpSpeed" disabled><option value="10">10×</option><option value="30" selected>30×</option><option value="60">60×</option><option value="120">120×</option></select>
           </label>
-          <input id="rpTime" type="range" min="0" max="1000" step="1" value="0" aria-label="Mission time">
+          <input id="rpTime" disabled type="range" min="0" max="1000" step="1" value="0" aria-label="Mission time">
           <span id="rpClock" class="rp-clock">00:00 / 00:00</span>
         </div>
         <div class="rp-controls rp-b">
           <span class="rp-lbl">Drone B speed</span>
-          <input id="rpVb" type="range" min="2" max="20" step="0.5" value="10" aria-label="Drone B speed">
-          <output id="rpVbOut" class="rp-clock">10.0 m/s</output>
-          <span class="rp-hint">Default 10 m/s, a typical fixed operating speed</span>
+          <input id="rpVb" disabled type="range" min="2" max="20" step="0.5" value="10" aria-label="Drone B speed">
+          <output id="rpVbOut" for="rpVb" class="rp-clock">10.0 m/s</output>
+          <span class="rp-hint">The default comparison speed is 10 m/s.</span>
         </div>
-        <p id="rpHeadline" class="rp-headline"></p>
+        <p id="rpHeadline" role="status" class="rp-headline"></p>
       </div>
-      <p id="rpNone" class="panel infeasible" hidden><b>Nothing to replay.</b> No speed satisfies the limits for this mission. Pick an example mission or relax the limits in the planner.</p>
-      <div id="rpPanels" class="rp-panels">
+      <p id="rpNone" class="panel infeasible" hidden><b>Nothing to replay.</b> Change the <a href="#planner">mission settings</a> to find a feasible speed.</p>
+      <div id="rpPanels" class="rp-panels" hidden>
         <div class="panel rp-panel" data-d="0"></div>
         <div class="panel rp-panel" data-d="1"></div>
       </div>
     </section>
 
-    <!-- TRADE-OFF -->
-    <section id="tradeoff" class="section">
-      <div class="section-head"><span class="kicker">03 · Analyse</span><h2>Energy–time trade-off</h2><p>Every point on the Pareto front is a speed where you cannot save energy without losing time.</p></div>
+    <section id="tradeoff" class="wrap section">
+      <div class="section-head"><h2>Energy–time trade-off</h2><p>Each point on the Pareto front is a speed where saving more energy means taking longer to arrive.</p></div>
       <div class="two">
-        <div class="panel"><div id="chP" class="chart tall"></div></div>
-        <div class="panel">
-          <div class="row-between"><h3>Algorithm comparison</h3><button id="compare" class="btn primary small">Run all three</button></div>
-          <table class="tbl" id="cmp"><thead><tr><th>Method</th><th>V* (m/s)</th><th>Min-energy V (m/s)</th><th>Evaluations</th><th>Runtime</th></tr></thead>
-            <tbody><tr><td colspan="5" class="muted">Press “Run all three” to compare the optimisers on the current mission.</td></tr></tbody></table>
-          <p class="note">Grid search checks every speed (exact baseline). SciPy uses a bounded Brent search on a penalised weighted sum.
-            NSGA-II evolves a population to return the whole Pareto front. That is more than one variable needs, but it scales to route-level problems.</p>
+        <div class="panel pareto-plot"><div id="chP" class="chart tall"></div></div>
+        <div class="panel comparison">
+          <div class="row-between"><h3>Algorithm comparison</h3><button id="compare" disabled class="btn primary small">Run all three</button></div>
+          <div class="tbl-wrap" tabindex="0" role="region" aria-label="Optimiser results">
+            <table class="tbl" id="cmp">
+              <thead><tr><th>Method</th><th>Optimal<br>speed (m/s)</th><th>Min. energy<br>speed (m/s)</th><th>Evaluations</th><th>Runtime</th></tr></thead>
+              <tbody aria-live="polite"><tr><td colspan="5" class="muted">Run the comparison to see how the three optimisers perform on this mission.</td></tr></tbody>
+            </table>
+          </div>
+          <dl class="algo-notes">
+            <div><dt>Grid search</dt><dd>Checks each speed on a fixed grid.</dd></div>
+            <div><dt>SciPy</dt><dd>Uses a bounded search to minimise a weighted combination of energy and time.</dd></div>
+            <div><dt>NSGA-II</dt><dd>Evolves a population of speeds to approximate the Pareto front.</dd></div>
+          </dl>
         </div>
       </div>
     </section>
 
-    <!-- BENCHMARK -->
-    <section id="benchmark" class="section">
-      <div class="section-head"><span class="kicker">04 · Data</span><h2>Industry benchmark: <span id="bmTitle"></span></h2>
-        <p>Published specifications from official sources. Blank = not disclosed. The planner's defaults are medians of the free-flight multirotors below.</p></div>
-      <div class="panel">
+    <section id="benchmark" class="wrap section">
+      <div class="section-head row-between">
+        <div><h2>Industry benchmark</h2><p>The planner uses median specifications from each category’s free-flight multirotors.</p></div>
+        <label class="preset"><span class="visually-hidden">Benchmark category</span><select id="bmCategory"></select></label>
+      </div>
+      <div class="panel benchmark">
         <div class="bm-summary" id="bmSummary"></div>
-        <div class="tbl-wrap"><table class="tbl" id="bm"><thead></thead><tbody></tbody></table></div>
+        <div class="tbl-wrap" tabindex="0" role="region" aria-label="Drone specifications"><table class="tbl" id="bm"><thead></thead><tbody></tbody></table></div>
+        <p class="note">A dash indicates an unpublished specification. Source links open the manufacturer’s website.</p>
       </div>
     </section>
 
-    <!-- METHOD -->
-    <section id="method" class="section">
-      <div class="section-head"><span class="kicker">05 · Method</span><h2>How it works</h2><p>A quantitative, simulation-based model optimised under constraints.</p></div>
-      <div class="cards4">
-        <div class="panel eq"><span class="step">01</span><span class="mi"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></span><h3>Power</h3><p class="mono">P(V) = P₀(1+3V²/U²) + Pᵢ·√(√(1+V⁴/4v₀⁴) − V²/2v₀²) + ½d₀ρsA·V³</p><p>Rotary-wing model of Zeng, Xu &amp; Zhang (2019), scaled to the drone's mass.</p></div>
-        <div class="panel eq"><span class="step">02</span><span class="mi"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><h3>Time &amp; energy</h3><p class="mono">T(V) = D / (V − w) &nbsp;&nbsp; E(V) = P(V)·T(V)</p><p>Headwind w slows ground speed. Battery budget = 0.8 × hover power × published flight time.</p></div>
-        <div class="panel eq warn"><span class="step">03</span><span class="mi"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg></span><h3>Reliability <em>(assumption)</em></h3><p class="mono">R(V) = exp(−λ(V)·T) &nbsp; λ(V) = λ₀(1 + k(V/Vmax)²)</p><p>No drone maker publishes failure rates, so λ₀ and k are illustrative (after Petritoli et al., 2018).</p></div>
-        <div class="panel eq"><span class="step">04</span><span class="mi"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg></span><h3>Optimisation</h3><p class="mono">min {E, T} &nbsp;s.t.&nbsp; R ≥ R_min, E ≤ budget, V ≤ Vmax</p><p>Weighted sum J = w·E/E_min + (1−w)·T/T_min picks one speed from the Pareto front.</p></div>
+    <section id="method" class="wrap section">
+      <div class="section-head"><h2>How it works</h2><p>The model checks the battery and reliability limits, then weighs energy use against flight time.</p></div>
+      <div class="facts">
+        <div><b>50</b> commercial drones</div>
+        <div><b>6</b> application categories</div>
+        <div><b>3</b> optimisation methods</div>
+        <div><b>0.05 kJ</b> maximum reference error</div>
+      </div>
+      <div class="panel model-tour">
+        <div class="detail-stage">
+          <video id="detailFilm" data-film="details" muted playsinline preload="none" poster="/static/films/details.webp" aria-hidden="true" disablepictureinpicture></video>
+          <div class="formula-card" id="detailFormula" aria-live="polite" aria-atomic="true">
+            <div id="powerFormula">
+              <div class="formula-head">Propulsion power <strong id="powerValue"></strong></div>
+              <span>P(V) = P<sub>profile</sub> + P<sub>induced</sub> + P<sub>drag</sub></span>
+            </div>
+            <div id="timeFormula" hidden>
+              <div class="formula-head">Time &amp; energy <strong id="flightValue"></strong></div>
+              <span class="formula-pair"><span>T = D / (V − u)</span><span>E = P(V) × T</span></span>
+            </div>
+            <div id="reliabilityFormula" hidden>
+              <div class="formula-head">Estimated reliability <strong id="reliabilityValue"></strong></div>
+              <span>R(V) = exp(−λ(V) × T / 3600)</span>
+            </div>
+            <div id="optimumFormula" hidden>
+              <div class="formula-head">Optimal speed <strong id="optimumValue"></strong></div>
+              <span>J = w × E/E<sub>min</sub> + (1 − w) × T/T<sub>min</sub></span>
+            </div>
+          </div>
+        </div>
+        <div class="model-topics">
+          <details class="eq" name="model" data-formula="powerFormula" open>
+            <summary><span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></span><span>Power</span></summary>
+            <p>At airspeed V, the rotors need power to spin, generate lift and overcome drag. The model accounts for air density and total mass, including payload.</p>
+            <p class="mono">P(V) = P₀(1 + 3V²/U²) + Pᵢ√(√(1 + V⁴/(4v₀⁴)) − V²/(2v₀²)) + ½d₀ρsA·V³</p>
+          </details>
+          <details class="eq" name="model" data-formula="timeFormula">
+            <summary><span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span>Time &amp; energy</span></summary>
+            <p>Subtract headwind u from airspeed V to get ground speed. Divide distance D in metres by that speed to find flight time T in seconds.</p>
+            <p class="mono">T (min) = T (s) / 60<br>E (kJ) = P (W) × T (s) / 1000</p>
+          </details>
+          <details class="eq" name="model" data-formula="reliabilityFormula">
+            <summary><span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg></span><span>Reliability <em>(assumption)</em></span></summary>
+            <p>Flight time T is converted to hours. The base failure rate λ₀ and speed factor k are assumptions. <span id="stressShare">Speed affects the full failure rate in the uniform model.</span></p>
+            <p class="mono">λ(V) = λ₀ × (1 + k × <span id="stressFactor">1</span> × (V/V<sub>max</sub>)²)</p>
+          </details>
+          <details class="eq" name="model" data-formula="optimumFormula">
+            <summary><span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg></span><span>Optimisation</span></summary>
+            <p>The planner picks the speed with the lowest score J. The priority slider sets the energy weight w. Each term is relative to its lowest feasible value.</p>
+            <p class="mono limits"><span>R ≥ R<sub>min</sub></span><span>E ≤ E<sub>budget</sub></span><span>V ≤ V<sub>max</sub></span></p>
+          </details>
+        </div>
       </div>
     </section>
   </main>
 
-  <footer>
-    <div class="foot">
-      <div class="foot-brand"><b>UAV Speed <span class="grad-text">Optimiser</span></b><p>EL Phase-II prototype · RV College of Engineering · SDG 9</p></div>
-      <div class="foot-refs"><span>Power model: Zeng, Xu &amp; Zhang, IEEE TWC 2019</span><span>NSGA-II: Deb et al., 2002 (pymoo)</span><span>Reliability basis: Petritoli et al., Sensors 2018</span></div>
+  <footer class="wrap">
+    <b>UAV Speed Optimiser</b>
+    <div class="foot-refs">
+      <span>Power model · Zeng, Xu &amp; Zhang, IEEE TWC, 2019</span>
+      <span>NSGA-II · Deb et al., 2002 (pymoo)</span>
+      <span>Reliability · Petritoli et al., Sensors, 2018</span>
     </div>
   </footer>
 
-  <script src="/static/vendor/plotly.min.js"></script>
+  <script src="/static/showcase.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/replay.js"></script>
+  <script src="/static/studies.js"></script>
+  <script src="/static/route.js"></script>
+  <script src="/static/uncertainty.js"></script>
 </body>
 </html>

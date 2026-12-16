@@ -1,0 +1,233 @@
+/* Shared playback controls */
+.rp-bar { margin-bottom: 18px; }
+.rp-controls {
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 18px;
+}
+.rp-controls > input { min-width: 0; }
+#rpRestart {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+}
+#rpRestart:hover:not(:disabled) { background: #e8e8ed; }
+#rpRestart svg { width: 19px; height: 19px; }
+.rp-controls .rp-play { gap: 8px; min-width: 100px; min-height: 40px; }
+.rp-play::before {
+  content: "";
+  width: 11px;
+  height: 13px;
+  background: currentColor;
+  clip-path: polygon(5% 0, 100% 50%, 5% 100%);
+}
+.rp-play.playing::before { clip-path: none; background: linear-gradient(to right, currentColor 36%, transparent 36% 64%, currentColor 64%); }
+.rp-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+.rp-lbl select {
+  background: var(--bg);
+  color: var(--text);
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  font: 600 14px var(--font);
+  height: 40px;
+  padding: 0 8px;
+}
+.rp-clock, .rp-panel { font-variant-numeric: tabular-nums; }
+.rp-clock { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.rp-b {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  grid-template-columns: auto minmax(140px, 320px) auto 1fr;
+}
+.rp-b .rp-clock { min-width: 8ch; text-align: right; }
+.rp-hint { color: var(--muted); font-size: 13px; }
+.rp-headline {
+  margin: 18px 0 0;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: #f0f6ff;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.rp-headline:empty, .rp-panels[hidden] { display: none; }
+.rp-headline b, .rp-status.ok { color: #087441; }
+.rp-headline .bad, .rp-status.bad, .rp-stat .bad-val { color: #b62f2a; }
+.rp-status.fly { color: var(--blue); }
+
+/* Flight cards */
+.rp-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.rp-panel { container-type: inline-size; --rp-route: #0071e3; }
+.rp-panel[data-d="1"] { --rp-route: #7851d9; }
+.rp-overview {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 18px;
+  line-height: 1.25;
+}
+.rp-overview h3, .rp-overview strong { font-size: 21px; font-weight: 600; letter-spacing: -.035em; }
+.rp-overview h3 { display: flex; align-items: center; gap: 10px; }
+.rp-overview i { background: var(--rp-route); width: 11px; height: 11px; border-radius: 50%; }
+.rp-overview :nth-child(even) { text-align: right; }
+.rp-overview span { font-size: 14px; color: var(--muted); }
+.rp-map { display: block; width: 100%; height: auto; overflow: hidden; border-radius: 16px; }
+.rp-map text {
+  font: 600 17px var(--font);
+  letter-spacing: -.015em;
+  fill: #404954;
+  stroke: rgba(255,255,255,.94);
+  stroke-width: 5;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.rp-map text.green { fill: #167444; }
+.rp-map text.amber { fill: #945809; }
+.rp-map text.violet { fill: #5b42a7; }
+.rp-map .drone { filter: drop-shadow(0 2px 3px rgba(0,25,55,.24)); }
+/* Marker and map transitions never affect the simulated time or coordinates. */
+.rp-beacon { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .rp-panels.playing .rp-panel:not(.offscreen) .blades { animation: rp-spin 4s linear infinite; }
+  html:not([data-motion="off"]) .rp-map.rp-enter { animation: rp-enter .48s cubic-bezier(.22, 1, .36, 1) both; }
+  html:not([data-motion="off"]) .rp-panels.playing .rp-panel:not(.offscreen) .rp-beacon { animation: rp-beacon 1.8s ease-out infinite; }
+  html:not([data-motion="off"]) :is(.rp-terrain > *, .rp-map text) { transition: fill .3s ease, stroke .3s ease; }
+}
+@keyframes rp-spin { to { transform: rotate(360deg); } }
+@keyframes rp-enter { from { opacity: .25; transform: translateY(6px) scale(.99); } }
+@keyframes rp-beacon {
+  from { opacity: .8; transform: scale(1); }
+  to { opacity: 0; transform: scale(2); }
+}
+.rp-scene {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 9px;
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.rp-scene span:first-child { font-weight: 600; color: var(--text); }
+.rp-scene span + span::before { content: "·"; margin-right: 9px; }
+
+/* Telemetry */
+.rp-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 26px; }
+.rp-stat, .rp-battline { display: flex; justify-content: space-between; gap: 6px; }
+.rp-stat {
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.rp-stat.wide { grid-column: 1 / -1; }
+.rp-stat:nth-last-child(-n+2) { border: 0; padding-bottom: 0; }
+.rp-stat span { color: var(--muted); }
+.rp-stat b { font-weight: 550; text-align: right; }
+.rp-stat.rp-battrow { display: block; }
+.rp-batt { height: 7px; border-radius: 9px; overflow: hidden; background: #e8e8ec; margin: 9px 0 3px; }
+.rp-batt i { display: block; height: 100%; border-radius: inherit; transform-origin: left; }
+/* Night cartography. The route and glyphs stay distinct from the terrain. */
+[data-theme="dark"] .rp-map {
+  --map-land: #172625;
+  --map-hill: #406e5c;
+  --map-contour: #4b876b;
+  --map-park: #264937;
+  --map-tree: #38624c;
+  --map-water: #16476c;
+  --map-shore: #387495;
+  --map-road: #46505c;
+  --map-arterial: #866d4b;
+  --map-block: #212833;
+  --map-building: #333d4c;
+  --map-roof: #555f70;
+  --map-boundary: #e4ab54;
+  --map-plot: #2d4432;
+  --map-hedge: #577963;
+  --map-crop: #38593d;
+  --map-spray: #6af0a7;
+  --map-survey: #4c456b;
+  --map-survey-edge: #af9ae8;
+  --map-tower: #c2c9cd;
+  --map-inspected: #7df4b9;
+  --map-line: #bd9d68;
+  --map-route-edge: #0a1524;
+  outline: 1px solid #ffffff0f;
+  outline-offset: -1px;
+}
+[data-theme="dark"] .rp-panel { --rp-route: #57b5ff; --rp-pin: #076acf; }
+[data-theme="dark"] .rp-panel[data-d="1"] { --rp-route: #c0a2ff; --rp-pin: #784add; }
+[data-theme="dark"] .rp-map text { fill: #f3f4fb; stroke: #0d171eee; }
+[data-theme="dark"] .rp-map text.green { fill: #80ebaf; }
+[data-theme="dark"] .rp-map text.amber { fill: #ffca78; }
+[data-theme="dark"] .rp-map text.violet { fill: #d1bbff; }
+[data-theme="dark"] .rp-map .drone { filter: drop-shadow(0 2px 4px #000a); }
+[data-theme="dark"] .rp-map .trail { filter: drop-shadow(0 0 3px var(--rp-route)); }
+[data-theme="dark"] #rpRestart, [data-theme="dark"] .rp-lbl select { background: #303035; }
+[data-theme="dark"] #rpRestart:hover:not(:disabled) { background: #404046; }
+[data-theme="dark"] .rp-headline { background: #222f42; }
+[data-theme="dark"] .rp-headline b, [data-theme="dark"] .rp-status.ok { color: #65dc95; }
+[data-theme="dark"] .rp-headline .bad, [data-theme="dark"] .rp-status.bad,
+[data-theme="dark"] .rp-stat .bad-val { color: #ff8e89; }
+[data-theme="dark"] .rp-status.fly { color: var(--rp-route); }
+[data-theme="dark"] .rp-batt { background: #424248; }
+
+@container (max-width: 475px) {
+  .rp-stat:not(.wide) { flex-direction: column; gap: 3px; }
+  .rp-stat:not(.wide) b { text-align: left; }
+  .rp-stat span { font-size: 13px; }
+}
+@container (max-width: 340px) {
+  .rp-overview h3, .rp-overview strong { font-size: 18px; }
+  .rp-overview span, .rp-stat { font-size: 13px; }
+  .rp-stats { column-gap: 10px; }
+  .rp-map text { font-size: 19px; }
+  .rp-battline { flex-wrap: wrap; }
+}
+
+@media (max-width: 920px) {
+  .rp-b { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .rp-hint { grid-column: 1 / -1; }
+}
+@media (max-width: 800px) {
+  .rp-panels { grid-template-columns: minmax(0, 1fr); }
+  .rp-controls { grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 12px; }
+  label.rp-lbl { grid-column: 3 / -1; justify-self: end; }
+  #rpTime { grid-column: 1 / -2; }
+  #rpClock { justify-self: end; }
+  .rp-b { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .rp-b .rp-lbl { justify-self: start; }
+}
+@media (max-width: 540px) {
+  .rp-controls { grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px 8px; }
+  .rp-controls .rp-play { justify-self: start; padding: 8px 12px; min-width: 84px; }
+  .rp-lbl, .rp-clock { font-size: 13px; }
+  .rp-b { grid-template-columns: minmax(0, 1fr) auto; }
+  #rpVb { grid-column: 1 / -1; grid-row: 2; }
+  .rp-headline { padding: 12px 14px; font-size: 14px; }
+}
+@media (max-width: 400px) {
+  label.rp-lbl { font-size: 0; gap: 0; }
+}
+@media (pointer: coarse) {
+  #rpRestart { width: 44px; height: 44px; }
+  .rp-controls .rp-play, .rp-lbl select { min-height: 44px; }
+}

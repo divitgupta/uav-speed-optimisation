@@ -4,11 +4,15 @@
    exactly the mission distance D, and every number comes from the planner's /api/optimize response:
    P = E/T, the battery drains at P, and R(t) = exp(-λ t). */
 (() => {
-  const COLORS = ["#38E1FF", "#8B7CFF"];
   const NAMES = ["Drone A", "Drone B"];
-  const ROLE = ["optimal speed", "comparison speed"];
+  const ROLE = ["Optimal speed", "Comparison speed"];
   const rp = { d: null, drones: [], t: 0, end: 0, playing: false, last: null, sc: null };
   const el = (id) => document.getElementById(id);
+  const panels = [...document.querySelectorAll(".rp-panel")];
+  const controls = document.querySelectorAll(".rp-controls button, .rp-controls select, .rp-controls input");
+  const views = [];
+  const timeline = el("rpTime");
+  const clockLabel = el("rpClock");
   const f = (x, dp = 1) => (x == null || !isFinite(x) ? "–" : Number(x).toFixed(dp));
   const pct = (x) => `${Math.round(100 * Math.min(Math.max(x, 0), 1))}%`;
   const clock = (s) => { s = Math.max(0, Math.round(s)); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
@@ -36,81 +40,92 @@
 
   /* ---------- scene artwork ---------- */
   const T = (x, y, txt, anchor = "middle", cls = "") => `<text x="${x}" y="${y}" text-anchor="${anchor}" class="${cls}">${txt}</text>`;
+  // Nested contours, roads and water give each illustrative map some relief.
+  function landscape(river = false) {
+    const hill = (x, y, angle) => `<g transform="translate(${x} ${y}) rotate(${angle})">
+      ${[1, .78, .58, .4, .24].map((scale) => `<path transform="scale(${scale})"
+        d="M-245 0C-213-90-130-65-68-109S75-153 117-110 232-72 218-9 137 61 105 85 55 149-49 110-175 138-204 67Z"
+        fill="var(--map-hill, #77c788)" fill-opacity=".14" stroke="var(--map-contour, #81b683)" stroke-opacity=".29" stroke-width="1.5"/>`).join("")}
+      </g>`;
+    return `<rect width="640" height="300" fill="var(--map-land, #e8f3df)"/>
+      ${hill(110, 13, -12)}${hill(523, 286, -14)}${hill(640, -70, 18)}
+      <g stroke="var(--map-road, white)" stroke-width="5" fill="none" opacity=".9">
+        <path d="M-10 157 Q42 195 104 190 T241 228 Q252 250 292 264 T350 310"/>
+        <path d="M650 126 Q610 149 595 200 T504 260 T456 310"/>
+      </g>
+      ${river ? `<path d="M-10 60C90 30 111 131 204 120S293 177 337 188 420 178 460 224 570 231 650 255"
+        fill="none" stroke="var(--map-water, #a2d8f4)" stroke-width="13"/>` : ""}`;
+  }
   function cityDecor() {
-    const vs = [40, 130, 220, 310, 400, 490, 580], hs = [40, 110, 180, 262];
-    let s = "";
-    for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) {
-      const x = vs[i] + 11, y = hs[j] + 11, w = vs[i + 1] - vs[i] - 22, h = hs[j + 1] - hs[j] - 22, park = (i * 3 + j) % 7 === 4;
-      if (park) { s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="rgba(52,227,161,.07)" stroke="rgba(52,227,161,.2)"/>`
-        + `<circle cx="${x + w / 2 - 12}" cy="${y + h / 2}" r="7" fill="rgba(52,227,161,.18)"/><circle cx="${x + w / 2 + 12}" cy="${y + h / 2 - 4}" r="6" fill="rgba(52,227,161,.18)"/>`; continue; }
-      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="rgba(140,170,230,.05)" stroke="rgba(140,170,230,.13)"/>`;
+    const vs = [-50, 40, 130, 220, 310, 400, 490, 580, 670], hs = [-30, 40, 110, 180, 262, 332];
+    let s = `<rect width="640" height="300" fill="var(--map-road, #fdfdfc)"/>
+      <path d="M-5 110H645M310-5V310" fill="none" stroke="var(--map-arterial, #ffe5a5)" stroke-width="9"/>`;
+    for (let i = 0; i < vs.length - 1; i++) for (let j = 0; j < hs.length - 1; j++) {
+      const x = vs[i] + 7, y = hs[j] + 7, w = vs[i + 1] - vs[i] - 14, h = hs[j + 1] - hs[j] - 14;
+      if ((i * 3 + j) % 7 === 1) {
+        s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="var(--map-park, #bfe9c4)"/>
+          <path d="M${x} ${y + h / 2}q30 -8 42 0t34 0" stroke="var(--map-road, white)" stroke-width="2" fill="none"/>
+          <circle cx="${x + 16}" cy="${y + h - 11}" r="6" fill="var(--map-tree, #9ad9ad)"/><circle cx="${x + 58}" cy="${y + 12}" r="7" fill="var(--map-tree, #9ad9ad)"/>`;
+        continue;
+      }
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="var(--map-block, #efeee9)"/>`;
       const n = 2 + ((i + j) % 2);
       for (let b = 0; b < n; b++) {
-        const bw = (w - 8 - (n - 1) * 5) / n, bh = h - 10 - ((i * 7 + j * 5 + b * 3) % 3) * 6;
-        s += `<rect x="${x + 4 + b * (bw + 5)}" y="${y + h - 4 - bh}" width="${bw}" height="${bh}" rx="2" fill="rgba(140,170,230,${0.07 + ((i + b) % 3) * 0.03})"/>`;
+        const bw = (w - 8 - (n - 1) * 5) / n, bh = h - 12 - ((i * 7 + j * 5 + b) % 3) * 6;
+        s += `<rect x="${x + 4 + b * (bw + 5)}" y="${y + h - 5 - bh}" width="${bw}" height="${bh}" rx="2" fill="var(--map-building, #dddfde)"/>`;
       }
     }
-    return s;
+    return s + `<path d="M602 310C556 217 686 228 646 90" stroke="var(--map-water, #b2ddf7)" stroke-width="46" fill="none"/>`;
   }
   function terrainDecor(flood) {
-    let s = `<g fill="none" stroke="rgba(139,124,255,.14)" stroke-width="1.2">
-      <path d="M-10 120 C 80 80, 140 160, 240 120 S 380 40, 650 90"/><path d="M-10 150 C 90 110, 150 190, 250 150 S 390 70, 650 120"/>
-      <path d="M-10 285 C 120 240, 200 300, 320 262 S 500 220, 650 270"/><path d="M180 40 C 230 10, 300 30, 330 60 S 300 110, 240 90 S 150 70, 180 40 z"/></g>
-      <path d="M-10 70 C 90 40, 130 120, 210 110 S 330 230, 650 250" fill="none" stroke="rgba(91,140,255,.28)" stroke-width="7" stroke-linecap="round"/>`;
-    [[90, 200], [120, 180], [140, 215], [520, 230], [560, 210], [545, 250], [300, 250], [330, 270], [260, 60], [600, 170]].forEach(([x, y], i) => {
-      s += `<path d="M${x} ${y - 9} L${x + 7} ${y + 5} L${x - 7} ${y + 5} z" fill="rgba(52,227,161,${0.16 + (i % 3) * 0.06})"/>`;
-    });
-    if (flood) s += `<path d="M370 70 C 430 40, 520 60, 525 110 S 480 175, 420 165 S 340 120, 370 70 z" fill="rgba(91,140,255,.16)" stroke="rgba(91,140,255,.35)"/>`;
-    s += `<circle cx="440" cy="118" r="80" fill="rgba(255,181,71,.04)" stroke="rgba(255,181,71,.45)" stroke-dasharray="5 6"/>${T(440, 214, flood ? "FLOOD WATER" : "SEARCH AREA", "middle", "amber")}`;
-    return s;
+    return landscape(true)
+      + (flood ? `<path d="M370 70 C430 40 520 60 525 110 S480 175 420 165 S340 120 370 70Z" fill="var(--map-water, #a9d9f4)" stroke="var(--map-shore, #88c6ed)"/>` : "")
+      + `<circle cx="440" cy="118" r="80" fill="#ffb83b" fill-opacity=".09" stroke="var(--map-boundary, #df8f1d)" stroke-width="2" stroke-dasharray="7 6"/>`
+      + T(440, 220, flood ? "Flood zone" : "Search area", "middle", "amber");
   }
   function fieldDecor() {
-    let s = `<rect x="192" y="60" width="414" height="200" rx="10" fill="rgba(52,227,161,.05)" stroke="rgba(52,227,161,.25)"/>`;
-    for (let y = 68; y < 256; y += 9) s += `<line x1="200" y1="${y}" x2="598" y2="${y}" stroke="rgba(52,227,161,.11)" stroke-width="3" stroke-linecap="round"/>`;
-    s += `<g transform="translate(70 214)"><path d="M-14 0 L0 -12 L14 0 V14 H-14 z" fill="rgba(140,170,230,.1)" stroke="rgba(140,170,230,.35)"/></g>${T(400, 50, "CROP FIELD", "middle", "green")}`;
-    return s;
+    return landscape() + `<path d="M120-8L165 310M-5 112L135 90" stroke="var(--map-road, #fff)" stroke-width="9" fill="none"/>
+      <rect x="192" y="60" width="414" height="200" rx="10" fill="var(--map-plot, #c2e3aa)" stroke="var(--map-hedge, #86bc7d)"/>
+      ${Array.from({length: 21}, (_, i) => `<path d="M200 ${70 + i * 9}h398" stroke="var(--map-crop, #abd398)" stroke-width="4" stroke-linecap="round"/>`).join("")}
+      <path d="M56 214l14-12 14 12v14H56z" fill="white" stroke="#8c9886" stroke-width="2"/>
+      <path d="M53 215l17-15 17 15" stroke="#bf7757" stroke-width="4" fill="none"/>` + T(388, 44, "Crop field", "middle", "green");
   }
   function siteDecor(coast) {
-    let s = coast ? `<path d="M0 0 H640 V22 C 560 34, 480 14, 400 26 S 240 36, 160 22 S 40 30, 0 22 z" fill="rgba(91,140,255,.16)"/>` : "";
-    s += `<rect x="110" y="64" width="420" height="176" rx="6" fill="rgba(255,181,71,.025)" stroke="rgba(255,181,71,.5)" stroke-dasharray="7 5"/>`;
-    [[150, 95, 90, 50], [270, 90, 110, 70], [410, 100, 80, 46], [160, 175, 70, 40], [300, 185, 150, 36], [470, 170, 40, 50]].forEach(([x, y, w, h]) => {
-      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="rgba(140,170,230,.08)" stroke="rgba(140,170,230,.16)"/>`;
+    let s = landscape() + (coast ? `<path d="M0 0H640V22C560 34 480 14 400 26S240 36 160 22 40 30 0 22Z" fill="var(--map-water, #a8dafa)"/>` : "");
+    s += `<rect x="110" y="64" width="420" height="176" rx="7" fill="var(--map-block, #f5f1e7)" stroke="var(--map-boundary, #cd8f30)" stroke-width="2" stroke-dasharray="7 5"/>
+      <path d="M128 0V300M122 165H500M248 165V213M395 165V100" stroke="var(--map-road, white)" stroke-width="8" fill="none"/>`;
+    [[150, 95, 90, 42], [270, 90, 110, 48], [410, 100, 80, 38], [160, 175, 70, 40], [300, 185, 150, 36], [470, 176, 40, 44]].forEach(([x, y, w, h]) => {
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="var(--map-building, #dddeda)" stroke="var(--map-roof, #c2c3bf)"/>`;
     });
-    [[110, 64], [530, 64], [110, 240], [530, 240]].forEach(([x, y]) => (s += `<circle cx="${x}" cy="${y}" r="4.5" fill="#FFB547" opacity=".8"/>`));
-    s += T(320, 158, coast ? "SITE ON THE COAST" : "SECURED SITE", "middle", "amber");
-    return s;
+    return s + T(320, 159, coast ? "Coastal site" : "Secured site", "middle", "amber");
   }
   function surveyDecor() {
-    let s = `<g fill="none" stroke="rgba(139,124,255,.12)"><path d="M-10 200 C 60 170, 120 230, 200 200 S 300 150, 650 190"/><path d="M-10 90 C 70 60, 140 120, 230 90"/></g>`;
-    s += `<rect x="252" y="48" width="336" height="204" rx="8" fill="rgba(139,124,255,.05)" stroke="rgba(139,124,255,.45)" stroke-dasharray="6 5"/>`;
-    [[262, 58], [578, 58], [262, 242], [578, 242], [420, 150]].forEach(([x, y]) => (s += `<path d="M${x - 5} ${y - 5} L${x + 5} ${y + 5} M${x + 5} ${y - 5} L${x - 5} ${y + 5}" stroke="#FFB547" stroke-width="1.6"/>`));
-    s += T(420, 40, "SURVEY AREA", "middle", "violet");
-    return s;
+    return landscape(true) + `<rect x="252" y="48" width="336" height="204" rx="8" fill="var(--map-survey, #fbfbff)" fill-opacity=".45" stroke="var(--map-survey-edge, #9477c8)" stroke-width="2" stroke-dasharray="6 5"/>`
+      + T(360, 34, "Survey area", "middle", "violet");
   }
   function pylon(x, y) {
-    return `<g transform="translate(${x} ${y})" class="tower" stroke="rgba(140,170,230,.55)" stroke-width="1.4" fill="none">
+    return `<g transform="translate(${x} ${y})" class="tower" stroke="var(--map-tower, #687b77)" stroke-width="1.4" fill="none">
       <path d="M-7 16 L0 -16 L7 16 M-9 -8 H9 M-6 2 H6 M-4 -8 L4 2 M4 -8 L-4 2"/></g>`;
   }
   function lineDecor(g) {
     const P = g.pts.slice(1).map(([x, y]) => [x, y + 22]);
-    let s = "";
+    let s = landscape(true);
     for (let i = 0; i < P.length - 1; i++) {
       const [x0, y0] = P[i], [x1, y1] = P[i + 1];
-      s += `<path d="M${x0} ${y0 - 14} Q ${(x0 + x1) / 2} ${(y0 + y1) / 2 - 2} ${x1} ${y1 - 14}" fill="none" stroke="rgba(255,181,71,.35)" stroke-width="1.2"/>`;
+      s += `<path d="M${x0} ${y0 - 14} Q ${(x0 + x1) / 2} ${(y0 + y1) / 2 - 2} ${x1} ${y1 - 14}" fill="none" stroke="var(--map-line, #9c7a45)" stroke-width="1.2"/>`;
     }
     return s + P.map(([x, y], i) => pylon(x, y).replace('class="tower"', `class="tower" data-t="${i}"`)).join("");
   }
   function pipeDecor(g) {
     const P = g.pts.map(([x, y]) => `${x},${y + 18}`).join(" ");
-    return `<polyline points="${P}" fill="none" stroke="rgba(255,181,71,.28)" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>`
-      + g.pts.slice(1, -1).map(([x, y]) => `<rect x="${x - 5}" y="${y + 13}" width="10" height="10" rx="2" fill="#0B1222" stroke="rgba(255,181,71,.6)"/>`).join("");
+    return landscape(true) + `<polyline points="${P}" fill="none" stroke="var(--map-line, #ba975c)" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>`
+      + g.pts.slice(1, -1).map(([x, y]) => `<rect x="${x - 5}" y="${y + 13}" width="10" height="10" rx="2" fill="#f6f7fa" stroke="var(--map-line, #8c713e)"/>`).join("");
   }
   function turbineDecor() {
-    return `<line x1="555" y1="105" x2="555" y2="290" stroke="rgba(140,170,230,.45)" stroke-width="4"/>
-      <g transform="translate(555 105)"><g class="blades" fill="rgba(234,240,250,.9)"><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="3s" repeatCount="indefinite"/>
-        <path d="M0 0 C -7 -10, -6 -30, 0 -38 C 4 -30, 5 -10, 0 0 z"/><path d="M0 0 C -7 -10, -6 -30, 0 -38 C 4 -30, 5 -10, 0 0 z" transform="rotate(120)"/><path d="M0 0 C -7 -10, -6 -30, 0 -38 C 4 -30, 5 -10, 0 0 z" transform="rotate(240)"/></g>
-        <circle r="4" fill="#EAF0FA"/></g>
-      <g fill="none" stroke="rgba(139,124,255,.12)"><path d="M-10 230 C 100 200, 200 260, 320 225 S 500 190, 650 230"/></g>`;
+    return landscape(true) + `<path d="M555 105V290" stroke="#7d9298" stroke-width="5"/>
+      <g transform="translate(555 105)"><g class="blades" fill="white" stroke="#83989a">
+        ${[0, 120, 240].map((angle) => `<path d="M0 0C-7-10-6-30 0-38C4-30 5-10 0 0Z" transform="rotate(${angle})"/>`).join("")}
+      </g><circle r="4" fill="#657c80"/></g>`;
   }
 
   /* ---------- scenes by category ---------- */
@@ -172,47 +187,76 @@
   }
 
   /* ---------- panel markup ---------- */
-  const STATS = [["status", "Status", true], ["task", "Task", true], ["clock", "Mission clock"], ["dist", "Distance flown"], ["air", "Airspeed"], ["ground", "Ground speed"],
-    ["power", "Power draw"], ["energy", "Energy used"], ["batt", "Usable battery left", true], ["rel", "No-failure probability"], ["deliv", "Finished at"]];
-  function droneSVG(k) {
-    const c = COLORS[k];
-    return `<g class="drone"><circle r="18" fill="${c}" opacity="0.14"/><path d="M-8 -8 L8 8 M8 -8 L-8 8" stroke="${c}" stroke-width="2.4"/>
-      <g fill="#0B1120" stroke="${c}" stroke-width="1.6"><circle cx="-8" cy="-8" r="4.5"/><circle cx="8" cy="-8" r="4.5"/><circle cx="-8" cy="8" r="4.5"/><circle cx="8" cy="8" r="4.5"/></g>
-      <rect x="-4" y="-4" width="8" height="8" rx="2" fill="${c}"/></g>`;
+  const STATS = [["status", "Status", true], ["task", "Task", true], ["clock", "Mission clock"], ["dist", "Distance"], ["air", "Airspeed"], ["ground", "Ground speed"],
+    ["power", "Power draw"], ["energy", "Energy used"], ["batt", "Usable battery left", true], ["rel", "Reliability"], ["deliv", "Finished at"]];
+  function droneSVG() {
+    return `<g class="drone">
+      <circle class="rp-beacon" r="20" fill="none" stroke="var(--rp-route)" stroke-width="2"/>
+      <circle r="20" fill="var(--rp-pin, var(--rp-route))" stroke="white" stroke-width="3"/>
+      <g fill="none" stroke="white" stroke-width="2.3"><path d="M-5 -5L5 5M5 -5L-5 5"/>
+        <circle cx="-7" cy="-7" r="4"/><circle cx="7" cy="-7" r="4"/><circle cx="-7" cy="7" r="4"/><circle cx="7" cy="7" r="4"/>
+      </g><rect x="-3.5" y="-3.5" width="7" height="7" rx="2" fill="white"/></g>`;
   }
   function panelHTML(k, sc) {
-    const g = sc.g, c = COLORS[k], p = state.p;
+    const g = sc.g;
     const [b, e] = [g.pts[0], g.pts[g.pts.length - 1]];
-    const ex = Math.min(Math.max(e[0], 60), 580), ey = e[1] < 60 ? e[1] + 30 : e[1] - 18;
+    const ex = Math.min(e[0], 628 - sc.end.length * 5), ey = e[1] < 60 ? e[1] + 41 : e[1] - 28;
+    const route = g.pts.map((q) => q.join(",")).join(" ");
     const photos = sc.photos ? Array.from({ length: 42 }, (_, i) => {
       const fr = g.cum[sc.zs] / g.len + ((i + 0.5) / 42) * (1 - g.cum[sc.zs] / g.len), q = pointAt(g, fr);
-      return `<rect class="photo" data-f="${fr.toFixed(4)}" x="${(q.x - 5).toFixed(1)}" y="${(q.y - 5).toFixed(1)}" width="10" height="10" rx="1.5" fill="none" stroke="${c}" stroke-opacity=".6" visibility="hidden"/>`;
+      return `<rect class="photo" data-f="${fr.toFixed(4)}" x="${(q.x - 5).toFixed(1)}" y="${(q.y - 5).toFixed(1)}" width="10" height="10" rx="1.5" fill="none" stroke="var(--rp-route)" stroke-opacity=".6" visibility="hidden"/>`;
     }).join("") : "";
-    return `<h3><i></i><span>${NAMES[k]}: ${ROLE[k]}</span></h3>
-      <p class="rp-sub">${f(rp.drones[k].V)} m/s (${f(rp.drones[k].V * 3.6, 0)} km/h) · ${(typeof SHORT !== "undefined" && SHORT[state.cat]) || state.cat}${p.payload ? ` · ${f(p.payload)} kg payload` : ""}</p>
-      <div class="rp-scene"><span class="sc-title">${sc.title}</span><span>Route ${f(p.distance)} km</span>
-        <span class="${p.headwind > 0 ? "sc-wind" : ""}">${p.headwind > 0 ? `← Headwind ${f(p.headwind)} m/s` : "Calm air"}</span></div>
-      <svg class="rp-map" viewBox="0 0 640 300" role="img" aria-label="${NAMES[k]} flying the ${sc.title.toLowerCase()} scene">
-        ${sc.decor(g)}
-        <polyline points="${g.pts.map((q) => q.join(",")).join(" ")}" fill="none" stroke="rgba(234,240,250,.28)" stroke-width="1.6" stroke-dasharray="5 6"/>
-        ${sc.spray ? `<polyline class="spray" points="" fill="none" stroke="rgba(52,227,161,.28)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
+    return `<div class="rp-overview">
+        <h3><i></i>${NAMES[k]}</h3>
+        <strong></strong>
+        <span>${ROLE[k]}</span><span></span>
+      </div>
+      <svg class="rp-map rp-enter" viewBox="0 0 640 300" role="img" aria-label="${NAMES[k]}, ${sc.title.toLowerCase()} route from ${sc.start} to ${sc.end}">
+        <g class="rp-terrain">${sc.decor(g)}</g>
+        ${sc.spray ? `<polyline class="spray" points="" fill="none" stroke="var(--map-spray, #289954)" stroke-opacity=".38" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
         ${photos}
-        <polyline class="trail" points="" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-        <rect x="${b[0] - 9}" y="${b[1] - 9}" width="18" height="18" rx="4" fill="#0B1222" stroke="#93A1BA" stroke-width="1.5"/>
-        ${T(Math.max(b[0], 40), b[1] + 26 > 296 ? b[1] - 16 : b[1] + 26, sc.start.toUpperCase(), "middle", "lbl-strong")}
-        <circle cx="${e[0]}" cy="${e[1]}" r="11" fill="none" stroke="#34E3A1" stroke-width="2"/><circle cx="${e[0]}" cy="${e[1]}" r="3.5" fill="#34E3A1"/>
-        ${T(ex, ey, sc.end.toUpperCase(), "middle", "lbl-strong dest")}
-        <g class="dropped" visibility="hidden" transform="translate(${e[0]} ${e[1] + 2})"><rect x="-7" y="-7" width="14" height="14" rx="2" fill="#FFB547"/><path d="M-7 -1 H7 M0 -7 V7" stroke="#7A4B00" stroke-width="1.4"/></g>
-        <g class="found" visibility="hidden" transform="translate(${e[0]} ${e[1]})"><circle r="16" fill="none" stroke="#34E3A1" stroke-width="2"/><circle cy="-5" r="3" fill="#EAF0FA"/><path d="M0 -2 V6 M-5 1 H5 M0 6 L-4 12 M0 6 L4 12" stroke="#EAF0FA" stroke-width="1.8"/></g>
-        ${sc.foot ? `<circle class="foot" r="24" fill="${c}" fill-opacity=".07" stroke="${c}" stroke-opacity=".45" stroke-dasharray="3 4"/>` : ""}
-        <g class="empty" visibility="hidden"><path d="M-7 -7 L7 7 M7 -7 L-7 7" stroke="#FF6B7A" stroke-width="3" stroke-linecap="round"/>
-          ${T(0, 24, "BATTERY RESERVE", "middle", "coral")}</g>
-        <g class="carry" visibility="hidden"><path d="M0 0 V10" stroke="#93A1BA" stroke-width="1"/><rect x="-6" y="10" width="12" height="11" rx="2" fill="#FFB547"/></g>
-        ${droneSVG(k)}
+        <g fill="none" stroke="var(--rp-route)" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="${route}" stroke="var(--map-route-edge, white)" stroke-width="8" stroke-opacity=".9"/>
+          <polyline points="${route}" stroke-width="3.5" stroke-dasharray="6 8" stroke-opacity=".8"/>
+          <polyline class="trail" points="" stroke-width="5.5"/>
+        </g>
+        <circle cx="${b[0]}" cy="${b[1]}" r="9" fill="#586373" stroke="white" stroke-width="3"/>
+        ${b[1] > 255 ? T(b[0] + 30, 285, sc.start, "start") : T(Math.max(b[0], 12 + sc.start.length * 5), 290, sc.start)}
+        <circle cx="${e[0]}" cy="${e[1]}" r="11" fill="#19834a" stroke="white" stroke-width="3"/><circle cx="${e[0]}" cy="${e[1]}" r="3.5" fill="white"/>
+        ${T(ex, ey, sc.end, "middle", "green")}
+        <g class="dropped" visibility="hidden" transform="translate(${e[0]} ${e[1]})"><rect x="-10" y="-10" width="20" height="20" rx="3" fill="#ffc160" stroke="#815617" stroke-width="1.5"/><path d="M-10 -2H10M0-10V10" stroke="#815617" stroke-width="1.8"/></g>
+        <g class="found" visibility="hidden" transform="translate(${e[0]} ${e[1]})"><circle r="17" fill="#19834a" stroke="white" stroke-width="3"/><circle cy="-7" r="3" fill="white"/><path d="M0 -3V5 M-7-1H7 M0 5L-4 11M0 5L4 11" stroke="white" stroke-width="2"/></g>
+        ${sc.foot ? `<circle class="rp-footprint" r="30" fill="var(--rp-route)" fill-opacity=".08" stroke="var(--rp-route)" stroke-opacity=".55" stroke-dasharray="3 4"/>` : ""}
+        <g class="empty" visibility="hidden"><circle r="17" fill="#b92f29" stroke="white" stroke-width="3"/><path d="M-6 -6L6 6M6 -6L-6 6" stroke="white" stroke-width="3" stroke-linecap="round"/></g>
+        ${droneSVG()}
+        <g class="carry" visibility="hidden"><rect x="-6" y="-6" width="12" height="12" rx="2" fill="#ffc160" stroke="#815617" stroke-width="1.3"/><path d="M0-6V6" stroke="#815617" stroke-width="1.3"/></g>
       </svg>
+      <div class="rp-scene"><span>${sc.title}</span><span></span><span></span><span></span></div>
       <div class="rp-stats">${STATS.map(([key, label, wide]) => key === "batt"
         ? `<div class="rp-stat wide rp-battrow" data-s="batt"><div class="rp-battline"><span>${label}</span><b>–</b></div><div class="rp-batt"><i></i></div></div>`
         : `<div class="rp-stat${wide ? " wide" : ""}${key === "task" ? " rp-taskrow" : ""}" data-s="${key}"><span>${key === "task" ? sc.task[0] : label}</span><b>–</b></div>`).join("")}</div>`;
+  }
+
+  // Keep the scene and its node references until the route changes. A speed
+  // adjustment only changes the headings, simulation and telemetry.
+  function mountPanel(panel, k, sc) {
+    panel.innerHTML = panelHTML(k, sc);
+    const q = selector => panel.querySelector(selector);
+    const parts = ["drone", "rp-beacon", "rp-footprint", "trail", "spray", "carry", "dropped", "found", "empty"];
+    return {
+      speed: q(".rp-overview strong"), kmh: q(".rp-overview span:last-child"),
+      scene: panel.querySelectorAll(".rp-scene span"), task: q(".rp-taskrow span"),
+      stats: Object.fromEntries(STATS.map(([key]) => [key, q(`[data-s="${key}"] b`)])),
+      parts: Object.fromEntries(parts.map(key => [key, q("." + key)])),
+      photos: panel.querySelectorAll(".photo"), towers: panel.querySelectorAll(".tower"),
+      battery: q(".rp-batt i")
+    };
+  }
+  function write(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+  function attribute(node, name, value) {
+    if (node && node.getAttribute(name) !== value) node.setAttribute(name, value);
   }
 
   /* ---------- drones from the planner response ---------- */
@@ -236,18 +280,41 @@
   }
   function rebuild() {
     const d = rp.d, ok = d && d.ok;
-    el("rpNone").hidden = !!ok; el("rpPanels").hidden = !ok;
-    document.querySelectorAll(".rp-controls button, .rp-controls select, .rp-controls input").forEach((x) => (x.disabled = !ok));
-    if (!ok) { pause(); el("rpHeadline").textContent = ""; return; }
+    if (el("rpNone").hidden !== !!ok) el("rpNone").hidden = !!ok;
+    if (el("rpPanels").hidden !== !ok) el("rpPanels").hidden = !ok;
+    controls.forEach(control => { if (control.disabled !== !ok) control.disabled = !ok; });
+    if (!ok) {
+      pause();
+      rp.sc = null;
+      el("rpHeadline").textContent = "";
+      clockLabel.textContent = "00:00 / 00:00";
+      timeline.value = 0;
+      timeline.setAttribute("aria-valuetext", "No replay available");
+      window.fillRange(timeline);
+      return;
+    }
     const vb = +el("rpVb").value;
     rp.drones = [makeDrone({ V: d.v_star, E: d.E, T: d.T, R: d.R }), makeDrone(fromCurve(d, vb))];
     rp.drones[1].V = vb;
     const ends = rp.drones.filter((x) => !x.stuck).map((x) => x.end);
     rp.end = Math.max(...ends) * (rp.drones.some((x) => x.stuck) ? 1.15 : 1);
     rp.t = 0; pause();
-    rp.sc = sceneFor(state.cat, state.example);
-    rp.sc.g = geom(rp.sc.pts);
-    document.querySelectorAll(".rp-panel").forEach((panel, k) => (panel.innerHTML = panelHTML(k, rp.sc)));
+    const next = sceneFor(state.cat, state.example);
+    const enter = !rp.sc || rp.sc.title !== next.title || rp.sc.end !== next.end;
+    next.g = enter ? geom(next.pts) : rp.sc.g;
+    rp.sc = next;
+    const p = state.p;
+    panels.forEach((panel, k) => {
+      if (enter) views[k] = mountPanel(panel, k, next);
+      const v = views[k], speed = rp.drones[k].V;
+      write(v.speed, `${f(speed)} m/s`);
+      write(v.kmh, `${f(speed * 3.6, 0)} km/h`);
+      write(v.scene[1], `${f(p.distance)} km`);
+      write(v.scene[2], windLabel(p.headwind));
+      write(v.scene[3], p.payload ? `${f(p.payload)} kg payload` : "");
+      if (v.scene[3].hidden !== !p.payload) v.scene[3].hidden = !p.payload;
+      write(v.task, next.task[0]);
+    });
     headline();
     draw();
   }
@@ -263,49 +330,67 @@
     const dt = (b.arrive - a.arrive) / 60, dE = 1 - a.Etot / b.Etot;
     let s = `At the optimal ${f(a.V)} m/s, drone A finishes <b class="${dt >= 0 ? "" : "bad"}">${f(Math.abs(dt))} min ${dt >= 0 ? "sooner" : "later"}</b>`
       + ` and uses <b class="${dE >= 0 ? "" : "bad"}">${pct(Math.abs(dE))} ${dE >= 0 ? "less" : "more"} energy</b> than drone B at ${f(b.V)} m/s.`;
-    if (b.Rend < p.rmin) s += ` Drone B's reliability (${f(b.Rend, 4)}) <b class="bad">falls below the ${f(p.rmin, 4)} target</b>.`;
+    if (b.Rend < p.rmin) s += ` Drone B's reliability (${percent(b.Rend, 2)}) <b class="bad">falls below the ${percent(p.rmin, 2)} target</b>.`;
     h.innerHTML = s;
   }
 
   /* ---------- per-frame drawing ---------- */
-  function draw() {
+  // Only skip invisible cards during playback. Explicit seeks, resets and
+  // completed flights still synchronise both cards and the shared timeline.
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) entry.target.classList.toggle("offscreen", !entry.isIntersecting);
+    }, { rootMargin: "80px 0px" });
+    panels.forEach(panel => observer.observe(panel));
+  }
+  function draw(visibleOnly = false) {
     const p = state.p, sc = rp.sc, g = sc && sc.g;
     if (!g) return;
-    document.querySelectorAll(".rp-panel").forEach((panel, k) => {
+    panels.forEach((panel, k) => {
+      if (visibleOnly && panel.classList.contains("offscreen")) return;
+      const view = views[k];
       const dr = rp.drones[k]; if (!dr) return;
       const tt = dr.stuck ? 0 : Math.min(rp.t, dr.end);
       const done = !dr.stuck && rp.t >= dr.end - 1e-6, arrived = done && dr.arrive != null, empty = done && dr.arrive == null;
       const distKm = dr.stuck ? 0 : arrived ? p.distance : (dr.vg * tt) / 1000, frac = Math.min(distKm / p.distance, 1);
       const pos = pointAt(g, frac);
-      const q = (s) => panel.querySelector(s);
-      const at = (s, attr, v) => { const n = q(s); if (n) n.setAttribute(attr, v); };
-      at(".drone", "transform", `translate(${pos.x.toFixed(1)} ${pos.y.toFixed(1)}) rotate(${(pos.ang + 45).toFixed(1)})`);
-      at(".foot", "cx", pos.x.toFixed(1)); at(".foot", "cy", pos.y.toFixed(1));
-      at(".trail", "points", pathUpTo(g, frac));
-      if (sc.spray) at(".spray", "points", p.payload > 0 ? pathUpTo(g, frac, sc.zs) : "");
-      if (sc.photos) panel.querySelectorAll(".photo").forEach((n) => n.setAttribute("visibility", +n.dataset.f <= frac ? "visible" : "hidden"));
+      const at = (key, name, value) => attribute(view.parts[key], name, value);
+      at("drone", "transform", `translate(${pos.x.toFixed(1)} ${pos.y.toFixed(1)}) rotate(${(pos.ang + 45).toFixed(1)})`);
+      at("rp-beacon", "visibility", dr.stuck || done ? "hidden" : "visible");
+      at("rp-footprint", "cx", pos.x.toFixed(1)); at("rp-footprint", "cy", pos.y.toFixed(1));
+      at("trail", "points", pathUpTo(g, frac));
+      if (sc.spray) at("spray", "points", p.payload > 0 ? pathUpTo(g, frac, sc.zs) : "");
+      if (sc.photos) view.photos.forEach((n) => attribute(n, "visibility", +n.dataset.f <= frac ? "visible" : "hidden"));
       let towers = 0;
-      if (sc.line) panel.querySelectorAll(".tower").forEach((n) => {
+      if (sc.line) view.towers.forEach((n) => {
         const i = +n.dataset.t, hit = frac * g.len >= g.cum[i + 1] - 1e-6;
         if (hit) towers++;
-        n.setAttribute("stroke", hit ? "#34E3A1" : "rgba(140,170,230,.55)");
+        attribute(n, "stroke", hit ? "var(--map-inspected, #137446)" : "var(--map-tower, #687b77)");
       });
       const carry = state.cat === "Delivery" && p.payload > 0 && !arrived && !empty;
-      at(".carry", "visibility", carry ? "visible" : "hidden"); at(".carry", "transform", `translate(${pos.x.toFixed(1)} ${(pos.y + 4).toFixed(1)})`);
-      at(".dropped", "visibility", arrived && state.cat === "Delivery" && p.payload > 0 ? "visible" : "hidden");
-      at(".found", "visibility", arrived && state.cat === "SAR" ? "visible" : "hidden");
-      at(".empty", "visibility", empty ? "visible" : "hidden"); at(".empty", "transform", `translate(${pos.x} ${pos.y + 26})`);
+      at("carry", "visibility", carry ? "visible" : "hidden");
+      if (carry) at("carry", "transform", `translate(${pos.x + 14} ${pos.y + 12})`);
+      const showResult = arrived && (state.cat === "SAR" || (state.cat === "Delivery" && p.payload > 0));
+      at("drone", "visibility", empty || showResult ? "hidden" : "visible");
+      at("dropped", "visibility", arrived && state.cat === "Delivery" && p.payload > 0 ? "visible" : "hidden");
+      at("found", "visibility", arrived && state.cat === "SAR" ? "visible" : "hidden");
+      at("empty", "visibility", empty ? "visible" : "hidden");
+      if (empty) at("empty", "transform", `translate(${pos.x} ${pos.y})`);
 
-      const set = (key, html, cls) => { const b = q(`[data-s="${key}"] b`); if (!b) return; b.innerHTML = html; b.className = cls || ""; };
+      const set = (key, text, cls = "") => {
+        const b = view.stats[key];
+        write(b, text);
+        if (b.className !== cls) b.className = cls;
+      };
       let status, scls;
       if (dr.stuck) { status = "Cannot make headway against the headwind"; scls = "rp-status bad"; }
       else if (rp.t <= 0) { status = "Ready at base"; scls = "rp-status"; }
       else if (!done) { status = "Flying"; scls = "rp-status fly"; }
       else if (arrived) { status = "Mission complete ✓"; scls = "rp-status ok"; }
-      else { status = "Stopped: usable battery used up"; scls = "rp-status bad"; }
+      else { status = "Out of usable battery"; scls = "rp-status bad"; }
       set("status", status, scls);
-      const wf = workFrac(g, frac, sc.zs);
-      const [tv, tc] = sc.task[1]({ t: rp.t, arrived, empty, wf, workKm: Math.max(0, wf) * p.distance * (1 - g.cum[sc.zs] / g.len), distKm, towers });
+      const wf = Math.max(0, workFrac(g, frac, sc.zs));
+      const [tv, tc] = sc.task[1]({ t: rp.t, arrived, empty, wf, workKm: wf * p.distance * (1 - g.cum[sc.zs] / g.len), distKm, towers });
       set("task", tv, `rp-status ${tc}`);
       set("clock", clock(tt));
       set("dist", `${f(distKm, 2)} / ${f(p.distance)} km`);
@@ -316,15 +401,20 @@
       set("energy", dr.stuck ? "–" : `${f(E, E < 100 ? 1 : 0)} kJ`);
       const left = dr.stuck ? 1 : Math.max(0, 1 - E / rp.d.battery_kJ);
       set("batt", `${f(100 * left, 0)}% of ${f(rp.d.battery_kJ, 0)} kJ`, left < 0.15 ? "bad-val" : "");
-      const bar = q(".rp-batt i");
-      if (bar) { bar.style.width = `${100 * left}%`; bar.style.background = left > 0.5 ? "#34E3A1" : left > 0.2 ? "#FFB547" : "#FF6B7A"; bar.style.color = bar.style.background; }
+      view.battery.style.transform = `scaleX(${left})`;
+      view.battery.style.backgroundColor = left > 0.5 ? "#30b557" : left > 0.2 ? "#ed9a15" : "#df4238";
       const R = dr.stuck ? 1 : Math.exp(-dr.lam * tt);
-      set("rel", f(R, 4), R < p.rmin ? "bad-val" : "");
+      set("rel", percent(R, 2), R < p.rmin ? "bad-val" : "");
       set("deliv", dr.arrive != null && rp.t > 0 ? (rp.t >= dr.arrive ? `${f(dr.arrive / 60)} min` : "on the way") : "–");
     });
-    el("rpTime").value = rp.end ? Math.round((1000 * rp.t) / rp.end) : 0;
-    if (window.fillRange) window.fillRange(el("rpTime"));
-    el("rpClock").textContent = `${clock(rp.t)} / ${clock(rp.end)}`;
+    const tick = rp.end ? Math.round((1000 * rp.t) / rp.end) : 0;
+    if (!visibleOnly || +timeline.value !== tick) {
+      timeline.value = tick;
+      window.fillRange(timeline);
+    }
+    const now = clock(rp.t), end = clock(rp.end);
+    write(clockLabel, `${now} / ${end}`);
+    attribute(timeline, "aria-valuetext", `${now} of ${end}`);
   }
 
   /* ---------- playback ---------- */
@@ -333,24 +423,39 @@
     if (rp.last != null) rp.t += ((ts - rp.last) / 1000) * +el("rpSpeed").value;
     rp.last = ts;
     if (rp.t >= rp.end) { rp.t = rp.end; draw(); pause(); return; }
-    draw();
-    requestAnimationFrame(frame);
+    draw(true);
+    rp.frame = requestAnimationFrame(frame);
   }
   function play() {
     if (!rp.d || !rp.d.ok) return;
     if (rp.t >= rp.end) rp.t = 0;
     rp.playing = true; rp.last = null; el("rpPlay").textContent = "Pause";
-    requestAnimationFrame(frame);
+    el("rpPlay").classList.add("playing");
+    el("rpPanels").classList.add("playing");
+    rp.frame = requestAnimationFrame(frame);
   }
-  function pause() { rp.playing = false; el("rpPlay").textContent = "Play"; }
-  el("rpPlay").onclick = () => (rp.playing ? pause() : play());
+  function pause() {
+    if (!rp.playing) return;
+    cancelAnimationFrame(rp.frame);
+    rp.playing = false;
+    el("rpPlay").textContent = "Play";
+    el("rpPlay").classList.remove("playing");
+    el("rpPanels").classList.remove("playing");
+  }
+  el("rpPlay").onclick = () => {
+    if (rp.playing) { pause(); draw(); }
+    else play();
+  };
   el("rpRestart").onclick = () => { rp.t = 0; draw(); };
-  el("rpTime").addEventListener("input", (e) => { pause(); rp.t = (+e.target.value / 1000) * rp.end; draw(); });
-  el("rpVb").addEventListener("input", () => {
-    el("rpVbOut").textContent = `${f(+el("rpVb").value)} m/s`;
-    if (window.fillRange) window.fillRange(el("rpVb"));
+  timeline.addEventListener("input", (e) => { pause(); rp.t = (+e.target.value / 1000) * rp.end; draw(); });
+  function refreshComparison() {
+    const vb = el("rpVb"), speed = `${f(+vb.value)} m/s`;
+    el("rpVbOut").textContent = speed;
+    vb.setAttribute("aria-valuetext", speed);
+    window.fillRange(vb);
     if (rp.d) rebuild();
-  });
+  }
+  el("rpVb").addEventListener("input", refreshComparison);
 
   /* called by app.js every time the planner gets a new result */
   window.updateReplay = (d) => {
@@ -358,8 +463,6 @@
     const vb = el("rpVb"), vmax = Math.floor(state.p.vmax * 2) / 2;
     vb.max = vmax;
     if (+vb.value > vmax) vb.value = vmax;
-    el("rpVbOut").textContent = `${f(+vb.value)} m/s`;
-    if (window.fillRange) window.fillRange(vb);
-    rebuild();
+    refreshComparison();
   };
 })();

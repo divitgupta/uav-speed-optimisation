@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import minimize_scalar
 
-from .model import UAV, Mission, evaluate
+from .model import UAV, Mission, evaluate, usable_battery_kj
 
 V_MIN = 1.0
 
@@ -44,7 +44,8 @@ def grid_search(uav: UAV, mission: Mission, w: float = 0.5, step: float = 0.1) -
 
 def _penalised(V, uav, mission):
     ev = evaluate(np.array([V]), uav, mission)
-    viol = max(0.0, mission.r_min - ev["R"][0]) * 1e4 + max(0.0, ev["E_kJ"][0] - uav.battery_kJ) / max(uav.battery_kJ, 1)
+    cap = float(usable_battery_kj(uav, mission))
+    viol = max(0.0, mission.r_min - ev["R"][0]) * 1e4 + max(0.0, ev["E_kJ"][0] - cap) / max(cap, 1)
     return ev, viol
 
 
@@ -89,6 +90,8 @@ def nsga2(uav: UAV, mission: Mission, w: float = 0.5, pop: int = 40, gens: int =
     from pymoo.core.problem import ElementwiseProblem
     from pymoo.optimize import minimize
 
+    cap = float(usable_battery_kj(uav, mission))
+
     class SpeedProblem(ElementwiseProblem):
         def __init__(self):
             super().__init__(n_var=1, n_obj=2, n_ieq_constr=2, xl=np.array([V_MIN]), xu=np.array([uav.v_max]))
@@ -96,7 +99,7 @@ def nsga2(uav: UAV, mission: Mission, w: float = 0.5, pop: int = 40, gens: int =
         def _evaluate(self, x, out, *args, **kwargs):
             ev = evaluate(x, uav, mission)
             out["F"] = [ev["E_kJ"][0], ev["T_min"][0]]
-            out["G"] = [mission.r_min - ev["R"][0], ev["E_kJ"][0] - uav.battery_kJ]
+            out["G"] = [mission.r_min - ev["R"][0], ev["E_kJ"][0] - cap]
 
     t0 = time.perf_counter()
     res = minimize(SpeedProblem(), NSGA2(pop_size=pop), ("n_gen", gens), seed=seed, verbose=False)
